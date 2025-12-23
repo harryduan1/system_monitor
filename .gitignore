@@ -1,0 +1,6 @@
+build
+build-x86
+.vscode
+sdk
+
+push_bin_to_drone.bat
