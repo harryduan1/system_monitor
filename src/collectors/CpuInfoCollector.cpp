@@ -2,6 +2,8 @@
 
 #include <map>
 #include <sstream>
+#include <dirent.h>
+#include <sys/types.h>
 
 #include "CollectorRegistrar.hpp"
 
@@ -114,26 +116,23 @@ int CpuInfoCollector::read_cpu_temp(uint8_t cpu_id) {
 CpuTasksInfo CpuInfoCollector::get_cpu_tasks_info() {
     CpuTasksInfo info;
 
-    // 1. 总任务数 + 运行中任务数: /proc/stat
-    std::ifstream stat("/proc/stat");
-    std::string line;
-    while (std::getline(stat, line)) {
-        if (line.rfind("processes", 0) == 0) {
-            // processes N
-            std::istringstream ss(line);
-            std::string key;
-            ss >> key >> info.total_tasks;
-        } else if (line.rfind("procs_running", 0) == 0) {
-            std::istringstream ss2(line);
-            std::string key;
-            ss2 >> key >> info.running;
+    {
+        std::ifstream stat("/proc/stat");
+        std::string key;
+        while (stat >> key) {
+            if (key == "processes") stat >> info.total_tasks;
+            else if (key == "procs_running") stat >> info.running;
         }
     }
-    stat.close();
 
-    // 2. 遍历 /proc 获取 sleeping/stopped/zombie
-    for (int pid = 1; pid < 32768; ++pid) {
-        std::string stat_path = "/proc/" + std::to_string(pid) + "/stat";
+    DIR* dir = opendir("/proc");
+    if (!dir) return info;
+
+    struct dirent* entry;
+    while ((entry = readdir(dir)) != nullptr) {
+        if (!isdigit(entry->d_name[0])) continue;
+
+        std::string stat_path = std::string("/proc/") + entry->d_name + "/stat";
         std::ifstream f(stat_path);
         if (!f.is_open()) continue;
 
@@ -146,31 +145,19 @@ CpuTasksInfo CpuInfoCollector::get_cpu_tasks_info() {
         int field = 1;
         char state = 0;
         while (ss >> token) {
-            if (field == 3) {  // 第3个字段是进程状态
-                state = token[0];
-                break;
-            }
+            if (field == 3) { state = token[0]; break; }
             ++field;
         }
 
         switch (state) {
-            case 'R':
-                info.running++;
-                break;  // 运行中
-            case 'S':
-                info.sleeping++;
-                break;  // 休眠
-            case 'T':
-                info.stopped++;
-                break;  // 停止
-            case 'Z':
-                info.zombie++;
-                break;  // 僵尸
-            default:
-                break;
+            case 'S': info.sleeping++; break;
+            case 'T': info.stopped++; break;
+            case 'Z': info.zombie++; break;
+            default: break;
         }
     }
 
+    closedir(dir);
     return info;
 }
 
