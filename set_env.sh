@@ -1,7 +1,7 @@
 #!/bin/bash
 
 export PROJECT_ROOT=$(pwd)
-export HOVER_SDK_ROOT=${PROJECT_ROOT}/sdk
+export HOVER_SDK_ROOT=${PROJECT_ROOT}
 
 # QRL ENV
 export QRL_SDK_ROOT=${HOVER_SDK_ROOT}/qrl_sdk/hover_drone_sdk

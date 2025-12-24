@@ -11,4 +11,4 @@ include_directories(${CMAKE_SOURCE_DIR}/include ${CMAKE_SOURCE_DIR}/utils)
 
 add_executable(system_monitor main.cpp ${SRC_FILES} ${UTILS_SRC_FILES})
 
-target_link_libraries(system_monitor pthread log)
+target_link_libraries(system_monitor log)

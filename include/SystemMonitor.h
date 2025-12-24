@@ -33,9 +33,12 @@ class SystemMonitor {
     void run();
 
    private:
+    struct Entry {
+        std::unique_ptr<Collector> collector;
+        uint64_t last_run_time;
+    };
     std::vector<Creator> creators_;
-    std::vector<std::unique_ptr<Collector>> collectors_;
-    std::vector<std::thread> threads_;
+    std::vector<Entry> collectors_;
     SystemMonitor() {}
     SystemMonitor(const SystemMonitor &) = delete;
     SystemMonitor &operator=(const SystemMonitor &) = delete;
