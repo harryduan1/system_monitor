@@ -1,9 +1,10 @@
 #include "CpuInfoCollector.hpp"
 
-#include <map>
-#include <sstream>
 #include <dirent.h>
 #include <sys/types.h>
+
+#include <map>
+#include <sstream>
 
 #include "CollectorRegistrar.hpp"
 
@@ -14,7 +15,7 @@ static CollectorRegistrar<CpuInfoCollector> reg;
 CpuInfoCollector::CpuInfoCollector() {
     cpuCount_ = std::thread::hardware_concurrency();  // 获取 CPU 核心数
     prevCpuTimes_.reserve(cpuCount_);
-    for (int i = 0; i < cpuCount_; ++i) {
+    for (uint8_t i = 0; i < cpuCount_; ++i) {
         read_cpu_times(i, prevCpuTimes_[i]);
     }
 }
@@ -34,9 +35,9 @@ void CpuInfoCollector::collect() {
             return;
         }
         uint64_t prev_total = prevCpuTime.total();
-        uint64_t cur_total  = curTimes.total();
+        uint64_t cur_total = curTimes.total();
         uint64_t total_delta = cur_total - prev_total;
-        uint64_t idle_delta = curTimes.idle - prevCpuTime.idle;
+        if (total_delta == 0) continue;
 
         CpuInfo cpuInfo;
         cpuInfo.cpu_id = i;
@@ -56,14 +57,27 @@ void CpuInfoCollector::collect() {
         cpuInfo.softirq = percent(prevCpuTime.softirq, curTimes.softirq);
         cpuInfo.steal = percent(prevCpuTime.steal, curTimes.steal);
         prevCpuTime = curTimes;
+
+        HLOGI(name(),
+              "CpuInfo cpu_id: {cpuInfo.cpu_id: %u}, online: {cpuInfo.online: %d}, cur_freq: {cpuInfo.cur_freq: %u}, "
+              "temp: "
+              "{cpuInfo.temp: %u}, user: {cpuInfo.user: %.2f}, sys: {cpuInfo.sys: %.2f}, nice: {cpuInfo.nice: %.2f}, "
+              "idle: "
+              "{cpuInfo.idle: %.2f}, iowait: {cpuInfo.iowait: %.2f}, irq: {cpuInfo.irq: %.2f}, softirq: "
+              "{cpuInfo.softirq: %.2f}, "
+              "steal: {cpuInfo.steal: %.2f}",
+              cpuInfo.cpu_id, cpuInfo.online, cpuInfo.cur_freq, cpuInfo.temp, cpuInfo.user, cpuInfo.sys, cpuInfo.nice,
+              cpuInfo.idle, cpuInfo.iowait, cpuInfo.irq, cpuInfo.softirq, cpuInfo.steal);
         std::cout << "[" << name() << "] " << cpuInfo << std::endl;
     }
     CpuTasksInfo info = get_cpu_tasks_info();
-        std::cout << "[" << name() << "] " <<"Total: " << info.total_tasks
-                  << " Running: " << info.running
-                  << " Sleeping: " << info.sleeping
-                  << " Stopped: " << info.stopped
-                  << " Zombie: " << info.zombie << std::endl;
+    HLOGI(name(),
+          "Total: {info.total_tasks: %u}, Running: {info.running: %u}, Sleeping: {info.sleeping: %u}, Stopped: "
+          "{info.stopped: %u}, Zombie: {info.zombie: %u}",
+          info.total_tasks, info.running, info.sleeping, info.stopped, info.zombie);
+    std::cout << "[" << name() << "] " << "Total: " << info.total_tasks << " Running: " << info.running
+              << " Sleeping: " << info.sleeping << " Stopped: " << info.stopped << " Zombie: " << info.zombie
+              << std::endl;
     std::cout << "====================================" << std::endl;
 }
 
@@ -120,8 +134,10 @@ CpuTasksInfo CpuInfoCollector::get_cpu_tasks_info() {
         std::ifstream stat("/proc/stat");
         std::string key;
         while (stat >> key) {
-            if (key == "processes") stat >> info.total_tasks;
-            else if (key == "procs_running") stat >> info.running;
+            if (key == "processes")
+                stat >> info.total_tasks;
+            else if (key == "procs_running")
+                stat >> info.running;
         }
     }
 
@@ -145,15 +161,25 @@ CpuTasksInfo CpuInfoCollector::get_cpu_tasks_info() {
         int field = 1;
         char state = 0;
         while (ss >> token) {
-            if (field == 3) { state = token[0]; break; }
+            if (field == 3) {
+                state = token[0];
+                break;
+            }
             ++field;
         }
 
         switch (state) {
-            case 'S': info.sleeping++; break;
-            case 'T': info.stopped++; break;
-            case 'Z': info.zombie++; break;
-            default: break;
+            case 'S':
+                info.sleeping++;
+                break;
+            case 'T':
+                info.stopped++;
+                break;
+            case 'Z':
+                info.zombie++;
+                break;
+            default:
+                break;
         }
     }
 

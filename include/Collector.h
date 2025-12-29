@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include "HLog.hpp"
 
 namespace system_monitor{
 
