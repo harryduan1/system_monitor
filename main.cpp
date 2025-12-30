@@ -8,7 +8,7 @@ using namespace system_monitor;
 #define LOG_TAG "system_monitor"
 
 int main(int argc, char* argv[]) {
-    hlog::init(LOG_TAG, hlog::INFO, "./system_monitor.hlog");
+    hlog::init(LOG_TAG, hlog::INFO);
     SystemMonitor::GetInstance()->init();
     SystemMonitor::GetInstance()->run();
     return 0;
