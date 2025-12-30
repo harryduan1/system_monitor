@@ -10,7 +10,9 @@
 
 namespace system_monitor {
 
+#if ENABLE_COLLECT_CPU_INFO
 static CollectorRegistrar<CpuInfoCollector> reg;
+#endif
 
 CpuInfoCollector::CpuInfoCollector() {
     cpuCount_ = std::thread::hardware_concurrency();  // 获取 CPU 核心数

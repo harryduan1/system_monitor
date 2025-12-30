@@ -5,7 +5,9 @@
 
 namespace system_monitor{
 
-// static CollectorRegistrar<LogcatCollector> reg;
+#if ENABLE_COLLECT_LOGCAT_INFO
+static CollectorRegistrar<LogcatCollector> reg;
+#endif
 
 void LogcatCollector::collect() {
     struct log_msg msg;

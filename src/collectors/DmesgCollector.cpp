@@ -3,7 +3,9 @@
 
 namespace system_monitor {
 
+#if ENABLE_COLLECT_DMESG_INFO
 static CollectorRegistrar<DmesgCollector> reg;
+#endif
 int DmesgCollector::interval_ms() const { return 1000; }
 
 const char* DmesgCollector::name() const { return "dmesg"; }

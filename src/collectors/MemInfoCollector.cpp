@@ -8,7 +8,9 @@
 
 namespace system_monitor {
 
+#if ENABLE_COLLECT_MEM_INFO
 static CollectorRegistrar<MemInfoCollector> reg;
+#endif
 
 void MemInfoCollector::collect() {
     std::ifstream meminfo("/proc/meminfo");
