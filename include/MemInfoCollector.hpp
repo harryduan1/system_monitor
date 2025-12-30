@@ -36,9 +36,12 @@ struct DmaInfo {
         os << "[dmainfo] "
            << "Total:" << dmaInfo.dma_total << " BufSize:" << dmaInfo.dma_buf_size
            << "\n";
+        int total = 0;
         for (const auto& [size, count] : dmaInfo.dma_bufs) {
-            os << "size = " << size << "count = " << count << "\n";
+            total += count;
+            os << "size = " << size << ", count = " << count << "\n";
         }
+        os << "cacul total = " << total << "\n";
         return os;
     }
 };
@@ -53,8 +56,6 @@ class MemInfoCollector : public Collector {
 
    private:
     void CollectDmaInfo();
-    bool is_size_line(const std::string& s);
-    uint64_t parse_size(const std::string& line);
-    void parse_total_line(const std::string& line, DmaInfo& info);
+    void parseObjectLine(const std::string &line, DmaInfo &info);
 };
 }  // namespace system_monitor

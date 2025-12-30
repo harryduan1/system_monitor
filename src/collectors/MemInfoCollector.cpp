@@ -90,19 +90,34 @@ void MemInfoCollector::CollectDmaInfo() {
     std::string line;
 
     while (std::getline(ifs, line)) {
-        // 每个对象开头是一个 size，例如： 00004096 00000002 00080007 00000003 ion_dma_buf 00067017
-        // 这些行以数字开头
-        if (is_size_line(line)) {
-            uint64_t size = parse_size(line);
-            if (size > 0) {
-                dmaInfo.dma_bufs[size]++;  // accumulate count of same size
-            }
+        if (line.empty())
+            continue;
+
+        // 遇到数据行（第一列是数字，且没有 `:`）
+        if (isdigit(line[0]) && line.find(':') == std::string::npos) {
+            parseObjectLine(line, dmaInfo);
+            continue;
         }
 
-        // 最后一行:
-        // Total 98 objects, 115703808 bytes
-        if (line.rfind("Total ", 0) == 0 && line.find("objects") != std::string::npos) {
-            parse_total_line(line, dmaInfo);
+        // 解析最后一行: Total X objects, Y bytes
+        if (line.rfind("Total", 0) == 0) {
+            uint64_t objects = 0;
+            uint64_t bytes = 0;
+
+            // 格式: Total 98 objects, 115703808 bytes
+            std::stringstream ss(line);
+            std::string tmp;
+
+            ss >> tmp;         // "Total"
+            ss >> objects;     // 98
+            ss >> tmp;         // "objects,"
+            ss >> bytes;       // 115703808
+            ss >> tmp;         // "bytes"
+
+            dmaInfo.dma_total = objects;
+            dmaInfo.dma_buf_size = bytes;
+
+            continue;
         }
     }
 
@@ -111,52 +126,28 @@ void MemInfoCollector::CollectDmaInfo() {
         HLOGI(name(), "dma_buf size: {DmaInfo.size: %lu}, count: {DmaInfo.count: %lu}", size, count);
     }
 
-    printf("Total dma_bufs: {DmaInfo.dma_total: %lu}, total size: {DmaInfo.dma_buf_size: %lu}\n", dmaInfo.dma_total, dmaInfo.dma_buf_size);
-    printf("[\n");
-    for (auto& [size, count] : dmaInfo.dma_bufs) {
-        printf("{DmaInfo.size: %lu, DmaInfo.count: %lu} \n", size, count);
-    }
-    printf("]\n");
+    std::cout << dmaInfo << std::endl;
 }
 
-bool MemInfoCollector::is_size_line(const std::string& s) {
-    if (s.empty()) return false;
-    // 判断第一列是不是全是 hex 数字
-    // 前面有可能有空格，需要 trim
-    size_t pos = 0;
-    while (pos < s.size() && s[pos] == ' ') pos++;
+void MemInfoCollector::parseObjectLine(const std::string &line, DmaInfo &info)
+{
+    std::stringstream ss(line);
+    std::string size_str;
 
-    // 第一段必须是 8 位十六进制
-    for (int i = 0; i < 8 && pos + i < s.size(); i++) {
-        if (!isxdigit(s[pos + i])) return false;
-    }
-    return true;
-}
-
-uint64_t MemInfoCollector::parse_size(const std::string& line) {
-    // 第一列8字符 hex 代表字节数
-    std::stringstream ss;
-    std::string size_hex;
-
-    std::istringstream iss(line);
-    iss >> size_hex;
-    if (size_hex.size() != 8) return 0;
-
+    // size flags mode count exp_name ino
     uint64_t size = 0;
-    std::stringstream(size_hex) >> std::hex >> size;
-    return size;
-}
+    uint64_t flags = 0;
+    uint64_t mode = 0;
+    uint64_t count = 0;
+    std::string exp_name;
+    uint64_t ino = 0;
 
-void MemInfoCollector::parse_total_line(const std::string& line, DmaInfo& info) {
-    // 格式: Total 98 objects, 115703808 bytes
-    // 提取两个数字：98 和 115703808
-    std::string word;
-    std::istringstream iss(line);
+    ss >> size_str >> flags >> mode >> count >> exp_name >> ino;
 
-    iss >> word;               // Total
-    iss >> info.dma_total;     // 98
-    iss >> word;               // objects,
-    iss >> info.dma_buf_size;  // 115703808
-    // iss >> "bytes" 忽略
+    // 十进制解析，因为前导零只是 padding
+    size = std::stoull(size_str, nullptr, 10);
+
+    // 统计 size 个数
+    info.dma_bufs[size]++;
 }
 }  // namespace system_monitor
