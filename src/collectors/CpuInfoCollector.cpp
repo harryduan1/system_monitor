@@ -123,8 +123,8 @@ int CpuInfoCollector::read_cpu_temp(uint8_t cpu_id) {
     std::string path = "/sys/class/thermal/thermal_zone" + std::to_string(cpuIdToThermalZone.at(cpu_id)) + "/temp";
     std::ifstream fs(path);
     int temp = 0;
-    fs >> temp;
-    return temp;  // 单位：毫摄氏度
+    fs >> temp; // 单位：摄氏度
+    return temp / 1000;
 }
 
 CpuTasksInfo CpuInfoCollector::get_cpu_tasks_info() {

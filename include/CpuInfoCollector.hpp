@@ -23,7 +23,7 @@ struct CpuInfo {
     // CPU 频率（kHz）
     uint32_t cur_freq = 0;
 
-    // CPU 温度（毫摄氏度）
+    // CPU 温度（摄氏度）
     uint32_t temp = 0;
 
     // 是否 online
