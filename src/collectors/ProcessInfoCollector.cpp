@@ -11,7 +11,7 @@
 namespace system_monitor {
 
 #if ENABLE_COLLECT_PROCESS_INFO
-static CollectorRegistrar<ProcessInfoCollector> reg;
+REGISTER_COLLECTOR(ProcessInfoCollector);
 #endif
 
 int ProcessInfoCollector::interval_ms() const { return 1000; }

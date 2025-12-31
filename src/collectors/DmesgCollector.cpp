@@ -4,7 +4,7 @@
 namespace system_monitor {
 
 #if ENABLE_COLLECT_DMESG_INFO
-static CollectorRegistrar<DmesgCollector> reg;
+REGISTER_COLLECTOR(DmesgCollector);
 #endif
 int DmesgCollector::interval_ms() const { return 1000; }
 

@@ -9,7 +9,7 @@
 namespace system_monitor {
 
 #if ENABLE_COLLECT_MEM_INFO
-static CollectorRegistrar<MemInfoCollector> reg;
+REGISTER_COLLECTOR(MemInfoCollector);
 #endif
 
 void MemInfoCollector::collect() {

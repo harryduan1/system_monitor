@@ -6,7 +6,7 @@
 namespace system_monitor{
 
 #if ENABLE_COLLECT_LOGCAT_INFO
-static CollectorRegistrar<LogcatCollector> reg;
+REGISTER_COLLECTOR(LogcatCollector);
 #endif
 
 void LogcatCollector::collect() {

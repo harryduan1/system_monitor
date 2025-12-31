@@ -11,7 +11,7 @@
 namespace system_monitor {
 
 #if ENABLE_COLLECT_CPU_INFO
-static CollectorRegistrar<CpuInfoCollector> reg;
+REGISTER_COLLECTOR(CpuInfoCollector);
 #endif
 
 CpuInfoCollector::CpuInfoCollector() {

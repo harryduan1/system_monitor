@@ -3,14 +3,14 @@
 
 namespace system_monitor {
 
-template<typename T>
+template <typename T>
 class CollectorRegistrar {
-public:
+   public:
     CollectorRegistrar() {
-        SystemMonitor::GetInstance()->register_creator([]() {
-            return std::make_unique<T>();
-        });
+        SystemMonitor::GetInstance()->register_creator([]() { return std::make_unique<T>(); });
     }
 };
 
-} // namespace system_monitor
+#define REGISTER_COLLECTOR(T) static CollectorRegistrar<T> reg
+
+}  // namespace system_monitor

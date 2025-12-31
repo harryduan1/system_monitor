@@ -8,7 +8,7 @@
 namespace system_monitor {
 
 #if ENABLE_COLLECT_GPU_INFO
-static CollectorRegistrar<GpuInfoCollector> reg;
+REGISTER_COLLECTOR(GpuInfoCollector);
 #endif
 
 bool GpuInfoCollector::readUint64(const std::string& path, uint64_t& out) {

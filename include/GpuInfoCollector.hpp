@@ -5,8 +5,8 @@ namespace system_monitor {
 
 struct GpuInfo {
     uint64_t freq = 0;     // Hz
-    double temp1 = 0.0;    // Celsius
-    double temp2 = 0.0;    // Celsius
+    double temp1 = 0.0;    // 摄氏度
+    double temp2 = 0.0;    // 摄氏度
     double usage = 0.0;    // %
 
     friend std::ostream& operator<<(std::ostream& os, const GpuInfo& gpuInfo) {
