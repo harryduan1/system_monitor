@@ -13,6 +13,7 @@ struct ProcessInfo {
 
     friend std::ostream& operator<<(std::ostream& os, const ProcessInfo& processInfo) {
         os << "pid: " << (int)processInfo.pid << ", " << "name: " << processInfo.name.c_str();
+        return os;
     }
 };
 

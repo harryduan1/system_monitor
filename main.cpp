@@ -1,6 +1,4 @@
 #include "SystemMonitor.h"
-#include "CpuInfoCollector.hpp"
-#include "DmesgCollector.hpp"
 
 using namespace system_monitor;
 

@@ -37,6 +37,7 @@ struct CpuInfo {
            << cpuInfo.sys << ", " << "nice: " << cpuInfo.nice << ", " << "idle: " << cpuInfo.idle << ", "
            << "iowait: " << cpuInfo.iowait << ", " << "irq: " << cpuInfo.irq << ", " << "softirq: " << cpuInfo.softirq
            << ", " << "steal: " << cpuInfo.steal;
+        return os;
     }
 };
 
