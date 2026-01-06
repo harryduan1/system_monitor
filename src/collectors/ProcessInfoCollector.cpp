@@ -2,8 +2,11 @@
 
 #include <dirent.h>
 #include <sys/types.h>
+#include <unistd.h>
 
-#include <map>
+#include <cstring>
+#include <fstream>
+#include <iostream>
 #include <sstream>
 
 #include "CollectorRegistrar.hpp"
@@ -14,78 +17,170 @@ namespace system_monitor {
 REGISTER_COLLECTOR(ProcessInfoCollector);
 #endif
 
-int ProcessInfoCollector::interval_ms() const { return 1000; }
+ProcessInfoCollector::ProcessInfoCollector() {
+    pageSize_ = sysconf(_SC_PAGESIZE);
+    clkTck_ = sysconf(_SC_CLK_TCK);
+}
 
-const char* ProcessInfoCollector::name() const { return "processInfo"; }
+uint64_t ProcessInfoCollector::readTotalCpuTime() {
+    std::ifstream file("/proc/stat");
+    std::string cpu;
+    uint64_t user, nice, system, idle, iowait, irq, softirq, steal;
+    file >> cpu >> user >> nice >> system >> idle >> iowait >> irq >> softirq >> steal;
+    return user + nice + system + idle + iowait + irq + softirq + steal;
+}
+
+uint64_t ProcessInfoCollector::readProcessCpuTime(int pid) {
+    std::stringstream path;
+    path << "/proc/" << pid << "/stat";
+    std::ifstream file(path.str());
+    if (!file) return 0;
+
+    std::string dummy;
+    uint64_t utime, stime, cutime, cstime;
+
+    for (int i = 1; i <= 13; i++) file >> dummy;  // skip first 13
+    file >> utime >> stime >> cutime >> cstime;
+
+    return utime + stime + cutime + cstime;
+}
+
+bool ProcessInfoCollector::readProcessStat(int pid, ProcessInfo& info) {
+    std::stringstream path;
+    path << "/proc/" << pid << "/stat";
+    std::ifstream file(path.str());
+    if (!file) return false;
+
+    std::string line;
+    std::getline(file, line);
+    std::stringstream ss(line);
+
+    std::string comm, state;
+    int64_t ppid, pgrp, session, tty_nr, tpgid, flags;
+    uint64_t minflt, cminflt, majflt, cmajflt;
+    uint64_t utime, stime, cutime, cstime;
+    int64_t priority, nice;
+    uint64_t num_threads, itrealvalue, starttime;
+    uint64_t vsize;
+    int64_t rss;
+    uint64_t rsslim;
+
+    // parse
+    ss >> info.pid >> comm >> state;
+    ss >> ppid >> pgrp >> session >> tty_nr >> tpgid;
+    ss >> flags >> minflt >> cminflt >> majflt >> cmajflt;
+    ss >> utime >> stime >> cutime >> cstime;
+    ss >> priority >> nice >> num_threads >> itrealvalue >> starttime;
+    ss >> vsize >> rss >> rsslim;
+
+    std::string dummy;
+    for (int i = 0; i < 13; ++i) ss >> dummy;
+    ss >> info.lastCpu;
+
+    // 去掉括号
+    info.name = comm.substr(1, comm.length() - 2);
+
+    info.priority = static_cast<int64_t>(priority);
+    info.vsize = vsize;                                 // bytes
+    info.rss = static_cast<uint64_t>(rss) * pageSize_;  // convert to bytes
+
+    return true;
+}
+
+bool ProcessInfoCollector::readProcessStatus(int pid, ProcessInfo& info) {
+    std::stringstream path;
+    path << "/proc/" << pid << "/status";
+    std::ifstream file(path.str());
+    if (!file) return false;
+
+    std::string key;
+    while (file >> key) {
+        if (key == "RssShmem:") {  // Shared Memory
+            file >> info.shared;   // KB
+            info.shared *= 1024;
+        }
+        if (key == "Cpus_allowed_list:") {
+            std::string dummy;
+            file >> dummy;
+        }
+    }
+    return true;
+}
+
+uint32_t ProcessInfoCollector::getTotalMemoryKB() {
+    std::ifstream file("/proc/meminfo");
+    std::string key;
+    uint32_t memTotal = 0;
+    while (file >> key) {
+        if (key == "MemTotal:") {
+            file >> memTotal;
+            return memTotal;
+        }
+        file.ignore(1024, '\n');
+    }
+    return 0;
+}
 
 void ProcessInfoCollector::collect() {
-    process_infos_.clear();
+    uint64_t curTotalCpuTimes = readTotalCpuTime();
+    uint64_t totalCpuDelta = curTotalCpuTimes - lastTotalCpuTime_;
+
+    uint32_t memTotalKB = getTotalMemoryKB();
+
+    static int cpuCores = sysconf(_SC_NPROCESSORS_ONLN);
+    if (cpuCores <= 0) cpuCores = 1;
 
     DIR* dir = opendir("/proc");
     if (!dir) return;
 
-    struct dirent* entry;
+    struct dirent* ent;
+    uint32_t totalProcessesNum = 0;
+    while ((ent = readdir(dir)) != nullptr) {
+        if (!isdigit(ent->d_name[0])) continue;
 
-    while ((entry = readdir(dir)) != nullptr) {
-        if (!isdigit(entry->d_name[0])) continue;
-
-        int pid = atoi(entry->d_name);
-        std::string name;
-        uint64_t cpu_time = 0;
-
-        if (!readProcessStat(pid, name, cpu_time)) continue;
-
-        ProcessInfo info;
+        int pid = atoi(ent->d_name);
+        ProcessInfo info{};
         info.pid = pid;
-        info.name = name;
-        // info.cpu_usage = usage;
 
-        process_infos_.push_back(info);
-        // last_proc_cpu_[pid] = cpu_time;
-    }
+        // read stat
+        if (!readProcessStat(pid, info)) continue;
 
-    closedir(dir);
+        totalProcessesNum++;
 
-    for (auto& info : process_infos_) {
-        HLOGI(name(), "ProcessInfo pid: {ProcessInfo.pid: %u}, name: {ProcessInfo.name: %s}", info.pid, info.name.c_str());
+        // read status
+        readProcessStatus(pid, info);
+
+        // CPU usage
+        uint64_t curProcessCpuTime = readProcessCpuTime(pid);
+
+        if (lastProcessCpuTime_.count(pid) == 0) {
+            info.cpuUsage = 0.0;
+        } else {
+            uint64_t pdelta = curProcessCpuTime - lastProcessCpuTime_[pid];
+            if ((pdelta <= 0) || (totalCpuDelta <= 0) || (lastTotalCpuTime_ == 0)) {
+                info.cpuUsage = 0.0;
+            } else {
+                info.cpuUsage = (double)pdelta / (double)totalCpuDelta * cpuCores * 100.0;
+            }
+        }
+        lastProcessCpuTime_[pid] = curProcessCpuTime;
+
+        // memory usage
+        info.memUsage = (double)info.rss / (memTotalKB * 1024.0) * 100.0;
+
+        HLOGI(name(),
+              "ProcessInfo pid: {ProcessInfo.pid: %lu}, name: {ProcessInfo.name: %s}, cpuUsage: {ProcessInfo.cpuUsage: "
+              "%.2f}, priority: {ProcessInfo.priority: %ld}, vsize: {ProcessInfo.vsize: "
+              "%lu}, rss: {ProcessInfo.rss: %lu}, shared: {ProcessInfo.shared: %lu}, memUsage: {ProcessInfo.memUsage: "
+              "%.2f}, lastCpu: {ProcessInfo.lastCpu: %lu}",
+              info.pid, info.name.c_str(), info.cpuUsage, info.priority, info.vsize, info.rss, info.shared,
+              info.memUsage, info.lastCpu);
         std::cout << info << std::endl;
     }
-}
+    std::cout << "=============================totalProcesses = " << totalProcessesNum << std::endl;
+    lastTotalCpuTime_ = curTotalCpuTimes;
 
-bool ProcessInfoCollector::readProcessStat(int pid, std::string& name, uint64_t& proc_cpu_time)
-{
-    char path[64];
-    snprintf(path, sizeof(path), "/proc/%d/stat", pid);
-
-    std::ifstream fin(path);
-    if (!fin.is_open())
-        return false;
-
-    std::string line;
-    std::getline(fin, line);
-
-    std::stringstream ss(line);
-
-    int tmp_pid;
-    std::string comm;
-
-    ss >> tmp_pid >> comm;
-
-    // 提取进程名
-    if (comm.front() == '(' && comm.back() == ')')
-        name = comm.substr(1, comm.size() - 2);
-    else
-        name = comm;
-
-    // 跳字段，直到 utime/stime
-    long utime = 0, stime = 0;
-    for (int i = 0; i < 11; i++)
-        ss >> line;
-
-    ss >> utime >> stime;
-
-    proc_cpu_time = utime + stime;
-    return true;
+    closedir(dir);
 }
 
 }  // namespace system_monitor

@@ -1,6 +1,8 @@
 #pragma once
 
+#include <unordered_map>
 #include <vector>
+
 #include "Collector.h"
 #include "ProcReader.h"
 
@@ -9,25 +11,46 @@ namespace system_monitor {
 struct ProcessInfo {
     uint64_t pid = 0;
     std::string name;
-    // double cpu_usage = 0.0;
+    double cpuUsage = 0.0;  // %
+    int64_t priority;
+    // int64_t nice;
+    uint64_t vsize;    // bytes
+    uint64_t rss;      // pages
+    uint64_t shared;   // bytes
+    double memUsage;   // %
+    uint64_t lastCpu;  // P (processor)
 
     friend std::ostream& operator<<(std::ostream& os, const ProcessInfo& processInfo) {
-        os << "pid: " << (int)processInfo.pid << ", " << "name: " << processInfo.name.c_str();
+        os << "pid: " << (int)processInfo.pid << ", name: " << processInfo.name.c_str()
+           << ", cpuUsage: " << processInfo.cpuUsage << ", priority: " << processInfo.priority
+           << ", vsize: " << processInfo.vsize << ", rss: " << processInfo.rss
+           << ", shared: " << processInfo.shared << ", memUsage: " << processInfo.memUsage
+           << ", lastCpu: " << processInfo.lastCpu;
         return os;
     }
 };
 
 class ProcessInfoCollector : public Collector {
    public:
-    int interval_ms() const override;
+    ProcessInfoCollector();
 
-    const char* name() const override;
+    int interval_ms() const override { return 1000; };
+
+    const char* name() const override { return "processInfo"; };
 
     void collect() override;
 
    private:
-    std::vector<ProcessInfo> process_infos_;
+    uint32_t pageSize_;
+    uint32_t clkTck_;
 
-    bool readProcessStat(int pid, std::string& name, uint64_t& proc_cpu_time);
+    uint64_t lastTotalCpuTime_ = 0;
+    std::unordered_map<uint64_t, uint64_t> lastProcessCpuTime_;
+
+    uint64_t readTotalCpuTime();
+    uint64_t readProcessCpuTime(int pid);
+    bool readProcessStat(int pid, ProcessInfo& info);
+    bool readProcessStatus(int pid, ProcessInfo& info);
+    uint32_t getTotalMemoryKB();
 };
 }  // namespace system_monitor
