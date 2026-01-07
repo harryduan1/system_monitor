@@ -37,7 +37,7 @@ class LogcatCollector : public Collector {
         if (logger_) android_logger_list_close(logger_);
     }
 
-    int interval_ms() const override { return 1000; }
+    int interval_ms() const override { return 0; }
 
     const char* name() const override { return "logcat"; }
 

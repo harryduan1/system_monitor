@@ -1,9 +1,10 @@
 #include "LogcatCollector.hpp"
-#include "CollectorRegistrar.hpp"
 
 #include <iostream>
 
-namespace system_monitor{
+#include "CollectorRegistrar.hpp"
+
+namespace system_monitor {
 
 #if ENABLE_COLLECT_LOGCAT_INFO
 REGISTER_COLLECTOR(LogcatCollector);
@@ -12,8 +13,20 @@ REGISTER_COLLECTOR(LogcatCollector);
 void LogcatCollector::collect() {
     if (!logger_) return;
     struct log_msg msg;
-    while (android_logger_list_read(logger_, &msg) > 0) {
-        ParseLogMsg(msg);
+    while (true) {
+        int ret = android_logger_list_read(logger_, &msg);
+
+        if (ret > 0) {
+            ParseLogMsg(msg);
+        } else if (ret == -EAGAIN) {
+            // 没有新日志，正常情况，sleep 一下继续
+            // printf("No new log, sleep 2ms\n");
+            usleep(2000);
+        } else {
+            // 其它错误
+            // printf("Read logcat error: %s\n", strerror(errno));
+            usleep(10000);
+        }
     }
 }
 
@@ -24,7 +37,7 @@ void LogcatCollector::ParseLogMsg(struct log_msg &msg) {
     uint16_t hdrSize = entry->hdr_size ? entry->hdr_size : sizeof(struct logger_entry);
 
     char *payload = (char *)msg.buf + hdrSize;
-    int   payloadLen = entry->len;
+    int payloadLen = entry->len;
 
     // payload 格式: <priority><tag>\0<message>\0
     if (payloadLen <= 0) return;
@@ -44,24 +57,34 @@ void LogcatCollector::ParseLogMsg(struct log_msg &msg) {
 
     // priority 映射
     switch (prio) {
-        case ANDROID_LOG_VERBOSE: item.priority = "V"; break;
-        case ANDROID_LOG_DEBUG:   item.priority = "D"; break;
-        case ANDROID_LOG_INFO:    item.priority = "I"; break;
-        case ANDROID_LOG_WARN:    item.priority = "W"; break;
-        case ANDROID_LOG_ERROR:   item.priority = "E"; break;
-        case ANDROID_LOG_FATAL:   item.priority = "F"; break;
-        default: item.priority = "?"; break;
+        case ANDROID_LOG_VERBOSE:
+            item.priority = "V";
+            break;
+        case ANDROID_LOG_DEBUG:
+            item.priority = "D";
+            break;
+        case ANDROID_LOG_INFO:
+            item.priority = "I";
+            break;
+        case ANDROID_LOG_WARN:
+            item.priority = "W";
+            break;
+        case ANDROID_LOG_ERROR:
+            item.priority = "E";
+            break;
+        case ANDROID_LOG_FATAL:
+            item.priority = "F";
+            break;
+        default:
+            item.priority = "?";
+            break;
     }
 
     item.tag = tag;
     item.msg = msgStart;
 
-    printf("[%lu] %s/%d %s: %s\n",
-           item.timestampNs,
-           item.priority.c_str(),
-           item.pid,
-           item.tag.c_str(),
+    printf("[%lu] %s/%d %s: %s\n", item.timestampNs, item.priority.c_str(), item.pid, item.tag.c_str(),
            item.msg.c_str());
 }
 
-} // namespace system_monitor
+}  // namespace system_monitor
