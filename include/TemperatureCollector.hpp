@@ -14,6 +14,7 @@ struct TemperatureInfo {
     float video_temp = 0.0f;
     float npu_temp = 0.0f;
 
+#if ENABLE_DEBUG_PRINTF
     friend std::ostream& operator<<(std::ostream& os, const TemperatureInfo& tempInfo) {
         os << "aoss_temp1: " << tempInfo.aoss_temp1 << "aoss_temp2: " << tempInfo.aoss_temp2
            << "ddr_temp: " << tempInfo.ddr_temp << "q6hvx_temp: " << tempInfo.q6hvx_temp
@@ -22,6 +23,7 @@ struct TemperatureInfo {
            << "npu_temp: " << tempInfo.npu_temp;
         return os;
     }
+#endif
 };
 
 class TemperatureCollector : public Collector {

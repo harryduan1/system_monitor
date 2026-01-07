@@ -32,7 +32,9 @@ void TemperatureCollector::collect() {
           "{TemperatureInfo.npu_temp: %.2f",
           info.aoss_temp1, info.aoss_temp2, info.ddr_temp, info.q6hvx_temp, info.mpss_temp, info.wlan_temp,
           info.camera_temp, info.video_temp, info.npu_temp);
+#if ENABLE_DEBUG_PRINTF
     std::cout << "Temperature Info:" << info << std::endl;
+#endif
 }
 
 float TemperatureCollector::readTemp(const std::string &path) {

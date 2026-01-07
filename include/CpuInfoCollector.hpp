@@ -28,7 +28,7 @@ struct CpuInfo {
 
     // 是否 online
     bool online = true;
-
+#if ENABLE_DEBUG_PRINTF
     friend std::ostream& operator<<(std::ostream& os, const CpuInfo& cpuInfo) {
         os << "cpu_id: " << (int)cpuInfo.cpu_id << ", " << "online: " << cpuInfo.online << ", "
            << "cur_freq: " << cpuInfo.cur_freq << ", " << "temp: " << cpuInfo.temp << ", " << "user: " << cpuInfo.user
@@ -39,17 +39,19 @@ struct CpuInfo {
            << ", " << "steal: " << cpuInfo.steal;
         return os;
     }
+#endif
 };
 
 struct CpuTimes {
     uint64_t user = 0, nice = 0, system = 0, idle = 0, iowait = 0, irq = 0, softirq = 0, steal = 0;
 
     uint64_t total() const { return user + nice + system + idle + iowait + irq + softirq + steal; }
-
+#if ENABLE_DEBUG_PRINTF
     friend std::ostream& operator<<(std::ostream& os, const CpuTimes& cpuTimes) {
         os << "user: " << cpuTimes.user << ", " << "nice: " << cpuTimes.nice << ", " << "system: " << cpuTimes.system << ", " << "idle: " << cpuTimes.idle << ", " << "iowait: " << cpuTimes.iowait << ", " << "irq: " << cpuTimes.irq << ", " << "softirq: " << cpuTimes.softirq << ", " << "steal: " << cpuTimes.steal;
         return os;
     }
+#endif
 };
 
 struct CpuTasksInfo {

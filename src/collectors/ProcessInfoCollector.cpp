@@ -175,9 +175,13 @@ void ProcessInfoCollector::collect() {
               "%.2f}, lastCpu: {ProcessInfo.lastCpu: %lu}",
               info.pid, info.name.c_str(), info.cpuUsage, info.priority, info.vsize, info.rss, info.shared,
               info.memUsage, info.lastCpu);
+#if ENABLE_DEBUG_PRINTF
         std::cout << info << std::endl;
+#endif
     }
+#if ENABLE_DEBUG_PRINTF
     std::cout << "=============================totalProcesses = " << totalProcessesNum << std::endl;
+#endif
     lastTotalCpuTime_ = curTotalCpuTimes;
 
     closedir(dir);

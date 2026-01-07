@@ -51,6 +51,8 @@ void GpuInfoCollector::collect() {
         info.usage = 0.0;
     }
     HLOGI(name(), "GpuInfo { freq: %lu, temp1: %.2f, temp2: %.2f, usage: %.2f }", gpuclk, info.temp1, info.temp2, info.usage);
+#if ENABLE_DEBUG_PRINTF
     std::cout << info << std::endl;
+#endif
 }
 }  // namespace system_monitor

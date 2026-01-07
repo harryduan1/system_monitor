@@ -2,6 +2,8 @@
 #include <string>
 #include "HLog.hpp"
 
+#define ENABLE_DEBUG_PRINTF 0
+
 #define ENABLE_COLLECT_CPU_INFO 1
 #define ENABLE_COLLECT_MEM_INFO 1
 #define ENABLE_COLLECT_PROCESS_INFO 1

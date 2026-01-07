@@ -68,7 +68,9 @@ void MemInfoCollector::collect() {
     info.swap_free = SwapFree / 1024;
     info.swap_used = (SwapTotal > SwapFree ? (SwapTotal - SwapFree) : 0) / 1024;
 
+#if ENABLE_DEBUG_PRINTF
     std::cout << info << std::endl;
+#endif
     HLOGI(name(),
           "MemInfo mem_total: {MemInfo.mem_total: %u}, mem_free: {MemInfo.mem_free: %u}, mem_used: {MemInfo.mem_used: "
           "%u}, buffers: {MemInfo.buffers: %u}, cached: {MemInfo.cached: %u}, mem_available: {MemInfo.mem_available: "
@@ -127,8 +129,9 @@ void MemInfoCollector::CollectDmaInfo() {
     for (auto& [size, count] : dmaInfo.dma_bufs) {
         HLOGI(name(), "dma_buf size: {DmaInfo.size: %lu}, count: {DmaInfo.count: %lu}", size, count);
     }
-
+#if ENABLE_DEBUG_PRINTF
     std::cout << dmaInfo << std::endl;
+#endif
 }
 
 void MemInfoCollector::parseObjectLine(const std::string &line, DmaInfo &info)

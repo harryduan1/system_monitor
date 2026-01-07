@@ -8,11 +8,12 @@ struct GpuInfo {
     double temp1 = 0.0;    // 摄氏度
     double temp2 = 0.0;    // 摄氏度
     double usage = 0.0;    // %
-
+#if ENABLE_DEBUG_PRINTF
     friend std::ostream& operator<<(std::ostream& os, const GpuInfo& gpuInfo) {
         os << "freq: " << gpuInfo.freq << " Hz, temp1: " << gpuInfo.temp1 << " C, temp2: " << gpuInfo.temp2 << " C, usage: " << gpuInfo.usage << " %";
         return os;
     }
+#endif
 };
 
 class GpuInfoCollector : public Collector {

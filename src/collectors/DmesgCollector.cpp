@@ -67,8 +67,9 @@ void DmesgCollector::parseKmsgLine(const std::string& line) {
 
     // flags 用不到，可以忽略（再getline一次）
     std::getline(iss, part, ',');
-
+#if ENABLE_DEBUG_PRINTF
     printf("[KMSG level=%d seq=%lld time=%lld] %s",
            level, seq, timestamp, message.c_str());
+#endif
 }
 }  // namespace system_monitor

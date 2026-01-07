@@ -20,6 +20,7 @@ struct ProcessInfo {
     double memUsage;   // %
     uint64_t lastCpu;  // P (processor)
 
+#if ENABLE_DEBUG_PRINTF
     friend std::ostream& operator<<(std::ostream& os, const ProcessInfo& processInfo) {
         os << "pid: " << (int)processInfo.pid << ", name: " << processInfo.name.c_str()
            << ", cpuUsage: " << processInfo.cpuUsage << ", priority: " << processInfo.priority
@@ -28,6 +29,7 @@ struct ProcessInfo {
            << ", lastCpu: " << processInfo.lastCpu;
         return os;
     }
+#endif
 };
 
 class ProcessInfoCollector : public Collector {

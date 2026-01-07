@@ -42,7 +42,9 @@ void IRQCollector::collect() {
               "{HardirqDelta.anomaly: %s}",
               h.irq_num, h.irq_name.c_str(), h.delta, h.rate, h.total_curr, h.anomaly.c_str());
     }
+#if ENABLE_DEBUG_PRINTF
     std::cout << rpt << std::endl;
+#endif
 
     last_time_ = now;
 }

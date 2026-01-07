@@ -83,8 +83,10 @@ void LogcatCollector::ParseLogMsg(struct log_msg &msg) {
     item.tag = tag;
     item.msg = msgStart;
 
+#if ENABLE_DEBUG_PRINTF
     printf("[%lu] %s/%d %s: %s\n", item.timestampNs, item.priority.c_str(), item.pid, item.tag.c_str(),
            item.msg.c_str());
+#endif
 }
 
 }  // namespace system_monitor

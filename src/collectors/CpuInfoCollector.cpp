@@ -70,17 +70,21 @@ void CpuInfoCollector::collect() {
               "steal: {cpuInfo.steal: %.2f}",
               cpuInfo.cpu_id, cpuInfo.online, cpuInfo.cur_freq, cpuInfo.temp, cpuInfo.user, cpuInfo.sys, cpuInfo.nice,
               cpuInfo.idle, cpuInfo.iowait, cpuInfo.irq, cpuInfo.softirq, cpuInfo.steal);
+#if ENABLE_DEBUG_PRINTF
         std::cout << "[" << name() << "] " << cpuInfo << std::endl;
+#endif
     }
     CpuTasksInfo info = get_cpu_tasks_info();
     HLOGI(name(),
           "Total: {info.total_tasks: %u}, Running: {info.running: %u}, Sleeping: {info.sleeping: %u}, Stopped: "
           "{info.stopped: %u}, Zombie: {info.zombie: %u}",
           info.total_tasks, info.running, info.sleeping, info.stopped, info.zombie);
+#if ENABLE_DEBUG_PRINTF
     std::cout << "[" << name() << "] " << "Total: " << info.total_tasks << " Running: " << info.running
               << " Sleeping: " << info.sleeping << " Stopped: " << info.stopped << " Zombie: " << info.zombie
               << std::endl;
     std::cout << "====================================" << std::endl;
+#endif
 }
 
 bool CpuInfoCollector::read_cpu_times(int cpu_id, CpuTimes& out) {

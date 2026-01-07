@@ -31,6 +31,7 @@ struct IRQReport {
     std::vector<SoftirqDelta> softirqs;
     std::vector<HardirqDelta> hardirqs;
 
+#if ENABLE_DEBUG_PRINTF
     friend std::ostream& operator<<(std::ostream& os, const IRQReport& report) {
         os << "Softirqs:" << std::endl;
         for (const auto& softirq : report.softirqs) {
@@ -49,6 +50,7 @@ struct IRQReport {
 
         return os;
     }
+#endif
 };
 
 class IRQCollector : public Collector {
