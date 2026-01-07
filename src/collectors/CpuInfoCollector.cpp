@@ -125,23 +125,12 @@ int CpuInfoCollector::read_cpu_temp(uint8_t cpu_id) {
     std::string path = "/sys/class/thermal/thermal_zone" + std::to_string(cpuIdToThermalZone.at(cpu_id)) + "/temp";
     std::ifstream fs(path);
     int temp = 0;
-    fs >> temp; // 单位：摄氏度
+    fs >> temp;  // 单位：摄氏度
     return temp / 1000;
 }
 
 CpuTasksInfo CpuInfoCollector::get_cpu_tasks_info() {
     CpuTasksInfo info;
-
-    {
-        std::ifstream stat("/proc/stat");
-        std::string key;
-        while (stat >> key) {
-            if (key == "processes")
-                stat >> info.total_tasks;
-            else if (key == "procs_running")
-                stat >> info.running;
-        }
-    }
 
     DIR* dir = opendir("/proc");
     if (!dir) return info;
@@ -150,38 +139,40 @@ CpuTasksInfo CpuInfoCollector::get_cpu_tasks_info() {
     while ((entry = readdir(dir)) != nullptr) {
         if (!isdigit(entry->d_name[0])) continue;
 
-        std::string stat_path = std::string("/proc/") + entry->d_name + "/stat";
-        std::ifstream f(stat_path);
+        info.total_tasks++;
+
+        std::string statusPath = std::string("/proc/") + entry->d_name + "/status";
+        std::ifstream f(statusPath);
         if (!f.is_open()) continue;
 
-        std::string content;
-        std::getline(f, content);
-        f.close();
+        std::string line;
+        while (std::getline(f, line)) {
+            if (line.rfind("State:", 0) == 0) {
+                char state = 0;
+                sscanf(line.c_str(), "State:\t%c", &state);
 
-        std::istringstream ss(content);
-        std::string token;
-        int field = 1;
-        char state = 0;
-        while (ss >> token) {
-            if (field == 3) {
-                state = token[0];
+                switch (state) {
+                    case 'R':
+                        info.running++;
+                        break;
+                    case 'S':  // sleeping
+                        info.sleeping++;
+                        break;
+                    case 'D':  // disk sleep (top counts as sleeping)
+                        info.sleeping++;
+                        break;
+                    case 'T':  // stopped
+                        info.stopped++;
+                        break;
+                    case 'Z':  // zombie
+                        info.zombie++;
+                        break;
+                    default:
+                        break;
+                }
+
                 break;
             }
-            ++field;
-        }
-
-        switch (state) {
-            case 'S':
-                info.sleeping++;
-                break;
-            case 'T':
-                info.stopped++;
-                break;
-            case 'Z':
-                info.zombie++;
-                break;
-            default:
-                break;
         }
     }
 
