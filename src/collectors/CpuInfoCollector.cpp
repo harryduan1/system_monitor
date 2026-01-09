@@ -16,10 +16,9 @@ REGISTER_COLLECTOR(CpuInfoCollector);
 
 CpuInfoCollector::CpuInfoCollector() {
     cpuCount_ = std::thread::hardware_concurrency();  // 获取 CPU 核心数
-    prevCpuTimes_.reserve(cpuCount_);
-    for (uint8_t i = 0; i < cpuCount_; ++i) {
-        read_cpu_times(i, prevCpuTimes_[i]);
-    }
+    prevCpuTimes_.resize(cpuCount_);
+    curCpuTimes_.resize(cpuCount_);
+    read_all_cpu_times(prevCpuTimes_);
 }
 
 int CpuInfoCollector::interval_ms() const {
@@ -29,13 +28,10 @@ int CpuInfoCollector::interval_ms() const {
 const char* CpuInfoCollector::name() const { return "cpuinfo"; }
 
 void CpuInfoCollector::collect() {
+    read_all_cpu_times(curCpuTimes_);
     for (int i = 0; i < cpuCount_; ++i) {
         CpuTimes& prevCpuTime = prevCpuTimes_[i];
-        CpuTimes curTimes;
-        if (!read_cpu_times(i, curTimes)) {
-            std::cerr << "Failed to read cpu times for cpu " << i << std::endl;
-            return;
-        }
+        CpuTimes& curTimes = curCpuTimes_[i];
         uint64_t prev_total = prevCpuTime.total();
         uint64_t cur_total = curTimes.total();
         uint64_t total_delta = cur_total - prev_total;
@@ -76,23 +72,29 @@ void CpuInfoCollector::collect() {
     }
 }
 
-bool CpuInfoCollector::read_cpu_times(int cpu_id, CpuTimes& out) {
+bool CpuInfoCollector::read_all_cpu_times(std::vector<CpuTimes>& out) {
     std::ifstream fs("/proc/stat");
     if (!fs) return false;
 
     std::string line;
-    const std::string target = "cpu" + std::to_string(cpu_id);
-
     while (std::getline(fs, line)) {
-        if (line.rfind(target, 0) == 0) {
-            std::stringstream ss(line);
-            std::string name;
-            ss >> name;
-            ss >> out.user >> out.nice >> out.system >> out.idle >> out.iowait >> out.irq >> out.softirq >> out.steal;
-            return true;
-        }
+        if (line.rfind("cpu", 0) != 0) break;
+        if (line.rfind("cpu ", 0) == 0) continue; // 跳过总体统计
+        
+        // 解析CPU编号
+        size_t space_pos = line.find(' ');
+        if (space_pos == std::string::npos) continue;
+        
+        int cpu_id = std::stoi(line.substr(3, space_pos - 3));
+        if (cpu_id >= out.size()) continue;
+        
+        // 解析时间数据
+        std::stringstream ss(line.substr(space_pos + 1));
+        ss >> out[cpu_id].user >> out[cpu_id].nice >> out[cpu_id].system 
+           >> out[cpu_id].idle >> out[cpu_id].iowait >> out[cpu_id].irq 
+           >> out[cpu_id].softirq >> out[cpu_id].steal;
     }
-    return false;
+    return true;
 }
 
 int CpuInfoCollector::read_cpu_freq(int cpu_id) {

@@ -64,7 +64,7 @@ class CpuInfoCollector : public Collector {
     void collect() override;
 
    private:
-    bool read_cpu_times(int cpu_id, CpuTimes& out);
+    bool read_all_cpu_times(std::vector<CpuTimes>& out);
 
     int read_cpu_freq(int cpu_id);
 
@@ -74,5 +74,6 @@ class CpuInfoCollector : public Collector {
 
     uint8_t cpuCount_;  // CPU 数量
     std::vector<CpuTimes> prevCpuTimes_;
+    std::vector<CpuTimes> curCpuTimes_;
 };
 }  // namespace system_monitor
