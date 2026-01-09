@@ -11,21 +11,22 @@ namespace system_monitor {
 struct ProcessInfo {
     uint64_t pid = 0;
     std::string name;
+    char state;
     double cpuUsage = 0.0;  // %
     int64_t priority;
     // int64_t nice;
-    uint64_t vsize;    // bytes
-    uint64_t rss;      // pages
-    uint64_t shared;   // bytes
+    uint64_t vsize;  // bytes
+    uint64_t rss;    // pages
+    // uint64_t shared;   // bytes
     double memUsage;   // %
+    uint64_t rawCpu;   // utime + stime + cutime + cstime
     uint64_t lastCpu;  // P (processor)
 
 #if ENABLE_DEBUG_PRINTF
     friend std::ostream& operator<<(std::ostream& os, const ProcessInfo& processInfo) {
         os << "pid: " << (int)processInfo.pid << ", name: " << processInfo.name.c_str()
            << ", cpuUsage: " << processInfo.cpuUsage << ", priority: " << processInfo.priority
-           << ", vsize: " << processInfo.vsize << ", rss: " << processInfo.rss
-           << ", shared: " << processInfo.shared << ", memUsage: " << processInfo.memUsage
+           << ", vsize: " << processInfo.vsize << ", rss: " << processInfo.rss << ", memUsage: " << processInfo.memUsage
            << ", lastCpu: " << processInfo.lastCpu;
         return os;
     }
@@ -58,10 +59,10 @@ class ProcessInfoCollector : public Collector {
     std::unordered_map<uint64_t, uint64_t> lastProcessCpuTime_;
 
     uint64_t readTotalCpuTime();
-    uint64_t readProcessCpuTime(int pid);
-    bool readProcessStat(int pid, ProcessInfo& info);
-    bool readProcessStatus(int pid, ProcessInfo& info);
+    // uint64_t readProcessCpuTime(int pid);
+    bool readProcessStatFast(int pid, ProcessInfo& info);
+    // bool readProcessStatus(int pid, ProcessInfo& info);
     uint32_t getTotalMemoryKB();
-    void get_cpu_tasks_info(int pid, CpuTasksInfo& cpuTasksInfo);
+    // void get_cpu_tasks_info(int pid, CpuTasksInfo& cpuTasksInfo);
 };
 }  // namespace system_monitor
