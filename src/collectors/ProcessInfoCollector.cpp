@@ -130,13 +130,16 @@ void ProcessInfoCollector::collect() {
     static int cpuCores = sysconf(_SC_NPROCESSORS_ONLN);
     if (cpuCores <= 0) cpuCores = 1;
 
+    CpuTasksInfo cpuTasksInfo;
+
     DIR* dir = opendir("/proc");
     if (!dir) return;
 
     struct dirent* ent;
-    uint32_t totalProcessesNum = 0;
     while ((ent = readdir(dir)) != nullptr) {
         if (!isdigit(ent->d_name[0])) continue;
+        
+        cpuTasksInfo.total_tasks++;
 
         int pid = atoi(ent->d_name);
         ProcessInfo info{};
@@ -144,8 +147,6 @@ void ProcessInfoCollector::collect() {
 
         // read stat
         if (!readProcessStat(pid, info)) continue;
-
-        totalProcessesNum++;
 
         // read status
         readProcessStatus(pid, info);
@@ -178,13 +179,65 @@ void ProcessInfoCollector::collect() {
 #if ENABLE_DEBUG_PRINTF
         std::cout << info << std::endl;
 #endif
+
+        get_cpu_tasks_info(pid, cpuTasksInfo);
     }
 #if ENABLE_DEBUG_PRINTF
-    std::cout << "=============================totalProcesses = " << totalProcessesNum << std::endl;
+    std::cout << "=============================totalProcesses = " << cpuTasksInfo.total_tasks << std::endl;
 #endif
     lastTotalCpuTime_ = curTotalCpuTimes;
 
+    HLOGI(name(),
+          "Total: {cpuTasksInfo.total_tasks: %u}, Running: {cpuTasksInfo.running: %u}, Sleeping: "
+          "{cpuTasksInfo.sleeping: %u}, Stopped: "
+          "{cpuTasksInfo.stopped: %u}, Zombie: {cpuTasksInfo.zombie: %u}",
+          cpuTasksInfo.total_tasks, cpuTasksInfo.running, cpuTasksInfo.sleeping, cpuTasksInfo.stopped,
+          cpuTasksInfo.zombie);
+#if ENABLE_DEBUG_PRINTF
+    std::cout << "[" << name() << "] " << "Total: " << cpuTasksInfo.total_tasks << " Running: " << cpuTasksInfo.running
+              << " Sleeping: " << cpuTasksInfo.sleeping << " Stopped: " << cpuTasksInfo.stopped
+              << " Zombie: " << cpuTasksInfo.zombie << std::endl;
+    std::cout << "====================================" << std::endl;
+#endif
+
     closedir(dir);
+}
+
+void ProcessInfoCollector::get_cpu_tasks_info(int pid, CpuTasksInfo& cpuTasksInfo) {
+    std::stringstream path;
+    path << "/proc/" << pid << "/status";
+    std::ifstream f(path.str());
+    if (!f.is_open()) return;
+
+    std::string line;
+    while (std::getline(f, line)) {
+        if (line.rfind("State:", 0) == 0) {
+            char state = 0;
+            sscanf(line.c_str(), "State:\t%c", &state);
+
+            switch (state) {
+                case 'R':
+                    cpuTasksInfo.running++;
+                    break;
+                case 'S':  // sleeping
+                    cpuTasksInfo.sleeping++;
+                    break;
+                case 'D':  // disk sleep (top counts as sleeping)
+                    cpuTasksInfo.sleeping++;
+                    break;
+                case 'T':  // stopped
+                    cpuTasksInfo.stopped++;
+                    break;
+                case 'Z':  // zombie
+                    cpuTasksInfo.zombie++;
+                    break;
+                default:
+                    break;
+            }
+
+            break;
+        }
+    }
 }
 
 }  // namespace system_monitor

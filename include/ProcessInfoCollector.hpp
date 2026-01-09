@@ -32,6 +32,14 @@ struct ProcessInfo {
 #endif
 };
 
+struct CpuTasksInfo {
+    int total_tasks = 0;  // 总任务数
+    int running = 0;      // 运行中任务数
+    int sleeping = 0;     // 睡眠中任务数
+    int stopped = 0;      // 停止任务数
+    int zombie = 0;       // 僵尸任务数
+};
+
 class ProcessInfoCollector : public Collector {
    public:
     ProcessInfoCollector();
@@ -54,5 +62,6 @@ class ProcessInfoCollector : public Collector {
     bool readProcessStat(int pid, ProcessInfo& info);
     bool readProcessStatus(int pid, ProcessInfo& info);
     uint32_t getTotalMemoryKB();
+    void get_cpu_tasks_info(int pid, CpuTasksInfo& cpuTasksInfo);
 };
 }  // namespace system_monitor

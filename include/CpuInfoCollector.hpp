@@ -54,14 +54,6 @@ struct CpuTimes {
 #endif
 };
 
-struct CpuTasksInfo {
-    int total_tasks = 0;  // 总任务数
-    int running = 0;      // 运行中任务数
-    int sleeping = 0;     // 睡眠中任务数
-    int stopped = 0;      // 停止任务数
-    int zombie = 0;       // 僵尸任务数
-};
-
 class CpuInfoCollector : public Collector {
    public:
     CpuInfoCollector();
@@ -79,8 +71,6 @@ class CpuInfoCollector : public Collector {
     bool read_cpu_online(int cpu_id);
     
     int read_cpu_temp(uint8_t cpu_id);
-
-    CpuTasksInfo get_cpu_tasks_info();
 
     uint8_t cpuCount_;  // CPU 数量
     std::vector<CpuTimes> prevCpuTimes_;

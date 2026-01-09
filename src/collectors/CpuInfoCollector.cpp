@@ -74,17 +74,6 @@ void CpuInfoCollector::collect() {
         std::cout << "[" << name() << "] " << cpuInfo << std::endl;
 #endif
     }
-    CpuTasksInfo info = get_cpu_tasks_info();
-    HLOGI(name(),
-          "Total: {info.total_tasks: %u}, Running: {info.running: %u}, Sleeping: {info.sleeping: %u}, Stopped: "
-          "{info.stopped: %u}, Zombie: {info.zombie: %u}",
-          info.total_tasks, info.running, info.sleeping, info.stopped, info.zombie);
-#if ENABLE_DEBUG_PRINTF
-    std::cout << "[" << name() << "] " << "Total: " << info.total_tasks << " Running: " << info.running
-              << " Sleeping: " << info.sleeping << " Stopped: " << info.stopped << " Zombie: " << info.zombie
-              << std::endl;
-    std::cout << "====================================" << std::endl;
-#endif
 }
 
 bool CpuInfoCollector::read_cpu_times(int cpu_id, CpuTimes& out) {
@@ -132,56 +121,4 @@ int CpuInfoCollector::read_cpu_temp(uint8_t cpu_id) {
     fs >> temp;  // 单位：摄氏度
     return temp / 1000;
 }
-
-CpuTasksInfo CpuInfoCollector::get_cpu_tasks_info() {
-    CpuTasksInfo info;
-
-    DIR* dir = opendir("/proc");
-    if (!dir) return info;
-
-    struct dirent* entry;
-    while ((entry = readdir(dir)) != nullptr) {
-        if (!isdigit(entry->d_name[0])) continue;
-
-        info.total_tasks++;
-
-        std::string statusPath = std::string("/proc/") + entry->d_name + "/status";
-        std::ifstream f(statusPath);
-        if (!f.is_open()) continue;
-
-        std::string line;
-        while (std::getline(f, line)) {
-            if (line.rfind("State:", 0) == 0) {
-                char state = 0;
-                sscanf(line.c_str(), "State:\t%c", &state);
-
-                switch (state) {
-                    case 'R':
-                        info.running++;
-                        break;
-                    case 'S':  // sleeping
-                        info.sleeping++;
-                        break;
-                    case 'D':  // disk sleep (top counts as sleeping)
-                        info.sleeping++;
-                        break;
-                    case 'T':  // stopped
-                        info.stopped++;
-                        break;
-                    case 'Z':  // zombie
-                        info.zombie++;
-                        break;
-                    default:
-                        break;
-                }
-
-                break;
-            }
-        }
-    }
-
-    closedir(dir);
-    return info;
-}
-
 }  // namespace system_monitor
