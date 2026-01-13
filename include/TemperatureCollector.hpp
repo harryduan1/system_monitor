@@ -35,7 +35,7 @@ class TemperatureCollector : public Collector {
     void collect() override;
 
    private:
-    float readTemp(const std::string& path);
+    float readTemp(const char* path);
 };
 
 }  // namespace system_monitor

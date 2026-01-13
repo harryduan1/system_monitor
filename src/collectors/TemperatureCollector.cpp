@@ -1,7 +1,10 @@
 #include "TemperatureCollector.hpp"
 
-#include <fstream>
-#include <sstream>
+#include <fcntl.h>
+#include <unistd.h>
+#include <cstdlib>
+#include <cstring>
+#include <cerrno>
 
 #include "CollectorRegistrar.hpp"
 
@@ -37,14 +40,35 @@ void TemperatureCollector::collect() {
 #endif
 }
 
-float TemperatureCollector::readTemp(const std::string &path) {
-    std::ifstream file(path);
-    if (!file.is_open()) {
-        std::cerr << "Failed to open temperature file: " << path << std::endl;
+float TemperatureCollector::readTemp(const char* path) {
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) {
+        std::cerr << "Failed to open temperature file: " << path 
+                  << ", error: " << strerror(errno) << std::endl;
         return 0.0f;
     }
-    long temp_milli = 0;
-    file >> temp_milli;
-    return temp_milli / 1000.0f;  // 转换为摄氏度
+    
+    char buffer[32] = {0};
+    ssize_t bytes_read = read(fd, buffer, sizeof(buffer) - 1);
+    
+    close(fd);
+    
+    if (bytes_read <= 0) {
+        std::cerr << "Failed to read temperature from: " << path << std::endl;
+        return 0.0f;
+    }
+    
+    buffer[bytes_read] = '\0';  // 确保字符串终止
+    
+    // 解析整数（更快的atoi替代方案）
+    char* endptr = nullptr;
+    long temp_milli = strtol(buffer, &endptr, 10);
+    
+    if (endptr == buffer || *endptr != '\n' && *endptr != '\0') {
+        std::cerr << "Invalid temperature format in: " << path << std::endl;
+        return 0.0f;
+    }
+    
+    return temp_milli / 1000.0f;
 }
 }  // namespace system_monitor
