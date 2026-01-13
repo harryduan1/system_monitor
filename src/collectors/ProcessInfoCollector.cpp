@@ -75,7 +75,7 @@ bool IsKernelProcess(int pid) {
     return false;
 }
 
-bool ProcessInfoCollector::readProcessStatFast(int pid, ProcessInfo& info) {
+bool ProcessInfoCollector::readProcessStatFast(int pid, ProcessInfo& info, CpuTasksInfo& cpuTasksInfo) {
     char path[64];
     snprintf(path, sizeof(path), "/proc/%d/stat", pid);
 
@@ -109,8 +109,25 @@ bool ProcessInfoCollector::readProcessStatFast(int pid, ProcessInfo& info) {
     char state = rparen[2];
     info.state = state;
 
+    // 使用单次 stat 获取的 state
+    switch (info.state) {
+        case 'R':
+            cpuTasksInfo.running++;
+            break;
+        case 'S':
+        case 'D':
+            cpuTasksInfo.sleeping++;
+            break;
+        case 'T':
+            cpuTasksInfo.stopped++;
+            break;
+        case 'Z':
+            cpuTasksInfo.zombie++;
+            break;
+    }
+
     if (IsKernelProcess(pid)) {
-        return true;  // 内核进程，过滤掉
+        return false;  // 内核进程，过滤掉
     }
 
     // ---------------------------
@@ -184,28 +201,7 @@ void ProcessInfoCollector::collect() {
         int pid = atoi(ent->d_name);
         ProcessInfo info{};
 
-        if (!readProcessStatFast(pid, info)) continue;
-
-        // 使用单次 stat 获取的 state
-        switch (info.state) {
-            case 'R':
-                cpuTasksInfo.running++;
-                break;
-            case 'S':
-            case 'D':
-                cpuTasksInfo.sleeping++;
-                break;
-            case 'T':
-                cpuTasksInfo.stopped++;
-                break;
-            case 'Z':
-                cpuTasksInfo.zombie++;
-                break;
-        }
-
-        if (IsKernelProcess(pid)) {
-            continue; // 内核进程，过滤掉
-        }
+        if (!readProcessStatFast(pid, info, cpuTasksInfo)) continue;
 
         // CPU 计算
         uint64_t old = lastProcessCpuTime_[pid];

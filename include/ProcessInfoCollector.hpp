@@ -60,7 +60,7 @@ class ProcessInfoCollector : public Collector {
 
     uint64_t readTotalCpuTime();
     // uint64_t readProcessCpuTime(int pid);
-    bool readProcessStatFast(int pid, ProcessInfo& info);
+    bool readProcessStatFast(int pid, ProcessInfo& info, CpuTasksInfo& cpuTaskInfo);
     // bool readProcessStatus(int pid, ProcessInfo& info);
     uint32_t getTotalMemoryKB();
     // void get_cpu_tasks_info(int pid, CpuTasksInfo& cpuTasksInfo);
