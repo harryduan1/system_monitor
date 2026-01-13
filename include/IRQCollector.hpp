@@ -56,7 +56,7 @@ struct IRQReport {
 class IRQCollector : public Collector {
    public:
     IRQCollector();
-    int interval_ms() const override { return 1000; }
+    int interval_ms() const override { return 3000; }
 
     const char* name() const override { return "irqInfo"; }
 
