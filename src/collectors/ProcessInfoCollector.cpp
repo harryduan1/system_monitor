@@ -65,6 +65,16 @@ uint32_t ProcessInfoCollector::getTotalMemoryKB() {
     return 0;
 }
 
+bool IsKernelProcess(int pid) {
+    char exePath[64];
+    sprintf(exePath, "/proc/%d/exe", pid);
+    if (access(exePath, F_OK) != 0) {
+        // 内核进程，过滤掉
+        return true;
+    }
+    return false;
+}
+
 bool ProcessInfoCollector::readProcessStatFast(int pid, ProcessInfo& info) {
     char path[64];
     snprintf(path, sizeof(path), "/proc/%d/stat", pid);
@@ -99,51 +109,43 @@ bool ProcessInfoCollector::readProcessStatFast(int pid, ProcessInfo& info) {
     char state = rparen[2];
     info.state = state;
 
+    if (IsKernelProcess(pid)) {
+        return true;  // 内核进程，过滤掉
+    }
+
     // ---------------------------
     // 2. 从 rparen 后开始解析字段 4 以后
     // ---------------------------
     const char* s = rparen + 4;
 
-    long ppid, pgrp, session, tty_nr, tpgid, flags;
-    unsigned long minflt, cminflt, majflt, cmajflt;
-    unsigned long utime, stime, cutime, cstime;
-    long priority, niceval;
-    unsigned long num_threads, itrealvalue, starttime;
-    unsigned long vsize;
-    long rss;
+    long ppid, pgrp, session, tty_nr, tpgid, flags;      // 4-9
+    unsigned long minflt, cminflt, majflt, cmajflt;      // 10-13
+    unsigned long utime, stime, cutime, cstime;          // 14-17
+    long priority, niceval;                              // 18-19
+    unsigned long num_threads, itrealvalue, starttime;   // 20-22
+    unsigned long vsize, rss, rsslim;                    // 23-25
+    unsigned long startcode, endcode, startstack;        // 26-28
+    unsigned long kstkesp, kstkeip;                      // 29-30
+    unsigned long signal, blocked, sigignore, sigcatch;  // 31-34
+    unsigned long wchan, nswap, cnswap;                  // 35-37
+    long exit_signal, processor;                         // 38-39
 
-    // 解析到 rss（第 23 字段）
-    int ret =
-        sscanf(s,
-               "%ld %ld %ld %ld %ld %ld "
-               "%lu %lu %lu %lu "
-               "%lu %lu %lu %lu "
-               "%ld %ld %lu %lu %lu "
-               "%lu %ld",
-               &ppid, &pgrp, &session, &tty_nr, &tpgid, &flags, &minflt, &cminflt, &majflt, &cmajflt, &utime, &stime,
-               &cutime, &cstime, &priority, &niceval, &num_threads, &itrealvalue, &starttime, &vsize, &rss);
+    int ret = sscanf(s,
+                     "%ld %ld %ld %ld %ld %ld "                  // 4-9
+                     "%lu %lu %lu %lu "                          // 10-13
+                     "%lu %lu %lu %lu "                          // 14-17
+                     "%ld %ld %lu %lu %lu "                      // 18-22
+                     "%lu %lu %lu %lu %lu %lu %lu %lu %lu %lu "  // 23-32
+                     "%lu %lu %lu "                              // 33-35
+                     "%lu %lu %ld %ld",                          // 36-39
+                     &ppid, &pgrp, &session, &tty_nr, &tpgid, &flags, &minflt, &cminflt, &majflt, &cmajflt, &utime,
+                     &stime, &cutime, &cstime, &priority, &niceval, &num_threads, &itrealvalue, &starttime, &vsize,
+                     &rss, &rsslim, &startcode, &endcode, &startstack, &kstkesp, &kstkeip, &signal, &blocked,
+                     &sigignore, &sigcatch, &wchan, &nswap, &cnswap, &exit_signal, &processor);
 
-    if (ret < 21) {
+    if (ret < 36) {  // 需要解析到 36 个字段
         return false;
     }
-
-    // ---------------------------
-    // 3. 继续向后解析 processor 字段（第 39 字段）
-    // ---------------------------
-    // rss 是字段 23，processor 是字段 39，需要跳过后面 15 个字段
-
-    const char* p = s;
-
-    int skip = 15;  // 跳过从字段24 到 字段38
-    while (skip-- > 0 && p) {
-        p = strchr(p, ' ');
-        if (p) p++;
-    }
-
-    if (!p) return false;
-
-    int processor = 0;
-    sscanf(p, "%d", &processor);
 
     info.lastCpu = processor;  // <-- lastcpu 获取成功
 
@@ -156,7 +158,7 @@ bool ProcessInfoCollector::readProcessStatFast(int pid, ProcessInfo& info) {
     info.rss = (uint64_t)rss * pageSize_;
 
     // raw cpu time
-    info.rawCpu = utime + stime + cutime + cstime;
+    info.rawCpu = utime + stime;
 
     return true;
 }
@@ -199,6 +201,10 @@ void ProcessInfoCollector::collect() {
             case 'Z':
                 cpuTasksInfo.zombie++;
                 break;
+        }
+
+        if (IsKernelProcess(pid)) {
+            continue; // 内核进程，过滤掉
         }
 
         // CPU 计算
