@@ -15,14 +15,27 @@ static uint64_t now_ms() {
 void SystemMonitor::run() {
     while (true) {
         uint64_t now = now_ms();
+        uint64_t next_wakeup = UINT64_MAX;
 
         for (auto& item : collectors_) {
             if (now - item.last_run_time >= item.collector->interval_ms()) {
                 item.collector->collect();
                 item.last_run_time = now;
             }
+            
+            // 计算下次需要执行的时间
+            uint64_t next_run = item.last_run_time + item.collector->interval_ms();
+            if (next_run < next_wakeup) {
+                next_wakeup = next_run;
+            }
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(500));  // 500ms循环一次
+        
+        if (next_wakeup != UINT64_MAX) {
+            uint64_t sleep_ms = next_wakeup > now ? (next_wakeup - now) : 1;
+            std::this_thread::sleep_for(std::chrono::milliseconds(sleep_ms));
+        } else {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
     }
 }
 

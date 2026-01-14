@@ -14,18 +14,39 @@ namespace system_monitor {
 REGISTER_COLLECTOR(TemperatureCollector);
 #endif
 
+TemperatureCollector::TemperatureCollector() {
+    for (int i = 0; i < MAX_TEMP_SENSORS; i++) {
+        char path[256];
+        snprintf(path, sizeof(path), "/sys/devices/virtual/thermal/thermal_zone%d/temp", i);
+        int fd = open(path, O_RDONLY);
+        if (fd < 0) {
+            std::cerr << "Failed to open temperature file: " << path 
+                    << ", error: " << strerror(errno) << std::endl;
+        }
+        temp_fds_[i] = fd;
+    }
+}
+
+TemperatureCollector::~TemperatureCollector() {
+    for (int i = 0; i < MAX_TEMP_SENSORS; i++) {
+        if (temp_fds_[i] >= 0) {
+            close(temp_fds_[i]);
+        }
+    }
+}
+
 void TemperatureCollector::collect() {
     TemperatureInfo info;
 
-    info.aoss_temp1 = readTemp("/sys/devices/virtual/thermal/thermal_zone0/temp");
-    info.aoss_temp2 = readTemp("/sys/devices/virtual/thermal/thermal_zone16/temp");
-    info.ddr_temp = readTemp("/sys/devices/virtual/thermal/thermal_zone19/temp");
-    info.q6hvx_temp = readTemp("/sys/devices/virtual/thermal/thermal_zone20/temp");
-    info.mpss_temp = readTemp("/sys/devices/virtual/thermal/thermal_zone22/temp");
-    info.wlan_temp = readTemp("/sys/devices/virtual/thermal/thermal_zone17/temp");
-    info.camera_temp = readTemp("/sys/devices/virtual/thermal/thermal_zone21/temp");
-    info.video_temp = readTemp("/sys/devices/virtual/thermal/thermal_zone18/temp");
-    info.npu_temp = readTemp("/sys/devices/virtual/thermal/thermal_zone23/temp");
+    info.aoss_temp1 = readTemp(0);
+    info.aoss_temp2 = readTemp(1);
+    info.ddr_temp = readTemp(2);
+    info.q6hvx_temp = readTemp(3);
+    info.mpss_temp = readTemp(4);
+    info.wlan_temp = readTemp(5);
+    info.camera_temp = readTemp(6);
+    info.video_temp = readTemp(7);
+    info.npu_temp = readTemp(8);
 
     HLOGI(name(),
           "TemperatureInfo aoss_temp1: {TemperatureInfo.aoss_temp1: %.2f}, aoss_temp2: {TemperatureInfo.aoss_temp2: "
@@ -40,21 +61,17 @@ void TemperatureCollector::collect() {
 #endif
 }
 
-float TemperatureCollector::readTemp(const char* path) {
-    int fd = open(path, O_RDONLY);
-    if (fd < 0) {
-        std::cerr << "Failed to open temperature file: " << path 
-                  << ", error: " << strerror(errno) << std::endl;
+float TemperatureCollector::readTemp(const int index) {
+    if (lseek(temp_fds_[index], 0, SEEK_SET) == (off_t)-1) {
+        std::cerr << "lseek failed, index = " << index << std::endl;
         return 0.0f;
     }
-    
+
     char buffer[32] = {0};
-    ssize_t bytes_read = read(fd, buffer, sizeof(buffer) - 1);
-    
-    close(fd);
+    ssize_t bytes_read = read(temp_fds_[index], buffer, sizeof(buffer) - 1);
     
     if (bytes_read <= 0) {
-        std::cerr << "Failed to read temperature from: " << path << std::endl;
+        std::cerr << "Failed to read temperature file, index = " << index << std::endl;
         return 0.0f;
     }
     
@@ -65,7 +82,7 @@ float TemperatureCollector::readTemp(const char* path) {
     long temp_milli = strtol(buffer, &endptr, 10);
     
     if (endptr == buffer || *endptr != '\n' && *endptr != '\0') {
-        std::cerr << "Invalid temperature format in: " << path << std::endl;
+        std::cerr << "Invalid temperature format, index = " << index << std::endl;
         return 0.0f;
     }
     

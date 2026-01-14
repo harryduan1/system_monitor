@@ -3,6 +3,8 @@
 
 namespace system_monitor {
 
+constexpr int MAX_TEMP_SENSORS = 9;
+
 struct TemperatureInfo {
     float aoss_temp1 = 0.0f;  // 摄氏度
     float aoss_temp2 = 0.0f;
@@ -28,14 +30,20 @@ struct TemperatureInfo {
 
 class TemperatureCollector : public Collector {
    public:
-    int interval_ms() const override { return 1000; }
+    int interval_ms() const override { return 3000; }
 
     const char* name() const override { return "temperatureInfo"; }
 
     void collect() override;
 
+    TemperatureCollector();
+    ~TemperatureCollector();
+
    private:
-    float readTemp(const char* path);
+    float readTemp(const int index);
+    std::array<int, MAX_TEMP_SENSORS> zone_nums_{0, 16, 19, 20, 22, 17, 21, 18, 23};
+    // std::array<float, MAX_TEMP_SENSORS> temp_vals_;
+    std::array<int, MAX_TEMP_SENSORS> temp_fds_;
 };
 
 }  // namespace system_monitor
