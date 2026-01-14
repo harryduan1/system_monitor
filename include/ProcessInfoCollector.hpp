@@ -57,6 +57,10 @@ class ProcessInfoCollector : public Collector {
 
     uint64_t lastTotalCpuTime_ = 0;
     std::unordered_map<uint64_t, uint64_t> lastProcessCpuTime_;
+    
+    // 缓存不变的值以减少系统调用
+    uint32_t cachedMemTotalKB_ = 0;
+    int cachedCpuCores_ = 0;
 
     uint64_t readTotalCpuTime();
     // uint64_t readProcessCpuTime(int pid);

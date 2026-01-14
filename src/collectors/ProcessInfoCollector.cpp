@@ -21,6 +21,8 @@ REGISTER_COLLECTOR(ProcessInfoCollector);
 ProcessInfoCollector::ProcessInfoCollector() {
     pageSize_ = sysconf(_SC_PAGESIZE);
     clkTck_ = sysconf(_SC_CLK_TCK);
+    cachedCpuCores_ = sysconf(_SC_NPROCESSORS_ONLN);
+    cachedMemTotalKB_ = getTotalMemoryKB();
 }
 
 uint64_t ProcessInfoCollector::readTotalCpuTime() {
@@ -52,38 +54,42 @@ uint64_t ProcessInfoCollector::readTotalCpuTime() {
 // }
 
 uint32_t ProcessInfoCollector::getTotalMemoryKB() {
-    std::ifstream file("/proc/meminfo");
-    std::string key;
+    // 使用更高效的直接读取方式
+    int fd = open("/proc/meminfo", O_RDONLY);
+    if (fd < 0) return 0;
+    
+    char buf[256];
+    ssize_t n = read(fd, buf, sizeof(buf) - 1);
+    close(fd);
+    
+    if (n <= 0) return 0;
+    buf[n] = '\0';
+    
+    // 直接查找 "MemTotal:"
+    const char* memTotalStr = strstr(buf, "MemTotal:");
+    if (!memTotalStr) return 0;
+    
     uint32_t memTotal = 0;
-    while (file >> key) {
-        if (key == "MemTotal:") {
-            file >> memTotal;
-            return memTotal;
-        }
-        file.ignore(1024, '\n');
-    }
-    return 0;
+    sscanf(memTotalStr, "MemTotal: %u", &memTotal);
+    return memTotal;
 }
 
-bool IsKernelProcess(int pid) {
-    char exePath[64];
-    sprintf(exePath, "/proc/%d/exe", pid);
-    if (access(exePath, F_OK) != 0) {
-        // 内核进程，过滤掉
-        return true;
-    }
-    return false;
+// 内联函数，提前检查内核进程，避免不必要的文件读取和解析
+static inline bool IsKernelProcess(int pid) {
+    char exePath[32];
+    snprintf(exePath, sizeof(exePath), "/proc/%d/exe", pid);
+    return access(exePath, F_OK) != 0;
 }
 
 bool ProcessInfoCollector::readProcessStatFast(int pid, ProcessInfo& info, CpuTasksInfo& cpuTasksInfo) {
-    char path[64];
+    char path[32];
     snprintf(path, sizeof(path), "/proc/%d/stat", pid);
 
     int fd = open(path, O_RDONLY);
     if (fd < 0) return false;
 
     char buf[512];
-    int n = read(fd, buf, sizeof(buf) - 1);
+    ssize_t n = read(fd, buf, sizeof(buf) - 1);
     close(fd);
 
     if (n <= 0) {
@@ -184,8 +190,6 @@ void ProcessInfoCollector::collect() {
     uint64_t curTotalCpuTimes = readTotalCpuTime();
     uint64_t totalCpuDelta = curTotalCpuTimes - lastTotalCpuTime_;
 
-    uint32_t memTotalKB = getTotalMemoryKB();
-    int cpuCores = sysconf(_SC_NPROCESSORS_ONLN);
 
     CpuTasksInfo cpuTasksInfo;
 
@@ -209,12 +213,12 @@ void ProcessInfoCollector::collect() {
 
         if (old > 0 && totalCpuDelta > 0) {
             uint64_t delta = info.rawCpu - old;
-            info.cpuUsage = (double)delta / totalCpuDelta * cpuCores * 100.0;
+            info.cpuUsage = (double)delta / totalCpuDelta * cachedCpuCores_ * 100.0;
         } else {
             info.cpuUsage = 0.0;
         }
 
-        info.memUsage = (double)info.rss / (memTotalKB * 1024) * 100.0;
+        info.memUsage = (double)info.rss / ((uint64_t)cachedMemTotalKB_ * 1024) * 100.0;
 
         HLOGI(name(),
               "ProcessInfo pid: {ProcessInfo.pid: %lu}, name: {ProcessInfo.name: %s}, cpuUsage: {ProcessInfo.cpuUsage: "
