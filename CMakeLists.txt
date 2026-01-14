@@ -11,6 +11,7 @@ ZZ_MODULE(
     TYPE APP
     SOURCES
         ${SYSTEM_MONITOR_ROOT}/src
+        ${SYSTEM_MONITOR_ROOT}/utils
         ${SYSTEM_MONITOR_ROOT}/main.cpp
     INCS
         ${SYSTEM_MONITOR_ROOT}/include
