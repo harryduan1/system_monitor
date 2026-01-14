@@ -98,7 +98,6 @@ bool CpuInfoCollector::read_all_cpu_times(std::vector<CpuTimes>& out) {
 int CpuInfoCollector::read_cpu_freq(int cpu_id) {
     char path[64];
     sprintf(path, "/sys/devices/system/cpu/cpu%d/cpufreq/scaling_cur_freq", cpu_id);
-    std::cout << "cpu_id: " << cpu_id << "path: " << path << std::endl;
 
     long freq = 0;
     if (!read_file_value(path, freq)) {
@@ -110,7 +109,6 @@ int CpuInfoCollector::read_cpu_freq(int cpu_id) {
 bool CpuInfoCollector::read_cpu_online(int cpu_id) {
     char path[64];
     sprintf(path, "/sys/devices/system/cpu/cpu%d/online", cpu_id);
-    std::cout << "cpu_id: " << cpu_id << "path: " << path << std::endl;
 
     long online = 0;
     if (!read_file_value(path, online)) {
@@ -125,7 +123,6 @@ float CpuInfoCollector::read_cpu_temp(uint8_t cpu_id) {
     };
     char path[64];
     sprintf(path, "/sys/class/thermal/thermal_zone%d/temp", cpuIdToThermalZone.at(cpu_id));
-    std::cout << "cpu_id: " << cpu_id << "path: " << path << std::endl;
 
     long temp_milli = 0;
     if (!read_file_value(path, temp_milli)) {
