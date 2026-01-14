@@ -24,7 +24,7 @@ struct CpuInfo {
     uint32_t cur_freq = 0;
 
     // CPU 温度（摄氏度）
-    uint32_t temp = 0;
+    float temp = 0;
 
     // 是否 online
     bool online = true;
@@ -70,7 +70,7 @@ class CpuInfoCollector : public Collector {
 
     bool read_cpu_online(int cpu_id);
     
-    int read_cpu_temp(uint8_t cpu_id);
+    float read_cpu_temp(uint8_t cpu_id);
 
     uint8_t cpuCount_;  // CPU 数量
     std::vector<CpuTimes> prevCpuTimes_;

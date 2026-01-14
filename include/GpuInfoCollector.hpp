@@ -29,7 +29,6 @@ public:
     void collect() override;
 
 private:
-    bool readUint64(const std::string& path, uint64_t& out);
     bool readGpuBusy(uint64_t& busy, uint64_t& total);
 };
 

@@ -1,8 +1,5 @@
 #include "GpuInfoCollector.hpp"
 
-#include <fstream>
-#include <sstream>
-
 #include "CollectorRegistrar.hpp"
 
 namespace system_monitor {
@@ -10,13 +7,6 @@ namespace system_monitor {
 #if ENABLE_COLLECT_GPU_INFO
 REGISTER_COLLECTOR(GpuInfoCollector);
 #endif
-
-bool GpuInfoCollector::readUint64(const std::string& path, uint64_t& out) {
-    std::ifstream fin(path);
-    if (!fin.is_open()) return false;
-    fin >> out;
-    return true;
-}
 
 bool GpuInfoCollector::readGpuBusy(uint64_t& busy, uint64_t& total) {
     std::ifstream fin("/sys/class/kgsl/kgsl-3d0/gpubusy");
@@ -28,18 +18,18 @@ bool GpuInfoCollector::readGpuBusy(uint64_t& busy, uint64_t& total) {
 
 void GpuInfoCollector::collect() {
     GpuInfo info{};
-    uint64_t gpuclk = 0;
-    if (!readUint64("/sys/class/kgsl/kgsl-3d0/gpuclk", gpuclk)) {
+    long gpuclk = 0;
+    if (!read_file_value("/sys/class/kgsl/kgsl-3d0/gpuclk", gpuclk)) {
         std::cerr << "Failed to read gpuclk" << std::endl;
         return;
     }
 
     info.freq = gpuclk;
 
-    uint64_t temp1_raw = 0, temp2_raw = 0;
+    long temp1_raw = 0, temp2_raw = 0;
 
-    readUint64("/sys/devices/virtual/thermal/thermal_zone15/temp", temp1_raw);
-    readUint64("/sys/devices/virtual/thermal/thermal_zone24/temp", temp2_raw);
+    read_file_value("/sys/devices/virtual/thermal/thermal_zone15/temp", temp1_raw);
+    read_file_value("/sys/devices/virtual/thermal/thermal_zone24/temp", temp2_raw);
 
     info.temp1 = temp1_raw / 1000.0;
     info.temp2 = temp2_raw / 1000.0;

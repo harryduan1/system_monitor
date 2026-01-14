@@ -3,13 +3,10 @@
 #include <string>
 #include <fstream>
 #include <sstream>
+#include <fcntl.h>
+#include <unistd.h>
+#include <cstdlib>
+#include <cstring>
+#include <cerrno>
 
-inline bool read_file(const char* path, std::string& out) {
-    std::ifstream ifs(path);
-    if (!ifs.is_open()) return false;
-
-    std::ostringstream ss;
-    ss << ifs.rdbuf();
-    out = ss.str();
-    return true;
-}
+bool read_file_value(const char* path, long& out); // Reads a long value from a file

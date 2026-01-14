@@ -3,8 +3,7 @@
 #include <dirent.h>
 #include <sys/types.h>
 
-#include <map>
-#include <sstream>
+#include <unordered_map>
 
 #include "CollectorRegistrar.hpp"
 
@@ -59,7 +58,7 @@ void CpuInfoCollector::collect() {
         HLOGI(name(),
               "CpuInfo cpu_id: {cpuInfo.cpu_id: %u}, online: {cpuInfo.online: %d}, cur_freq: {cpuInfo.cur_freq: %u}, "
               "temp: "
-              "{cpuInfo.temp: %u}, user: {cpuInfo.user: %.2f}, sys: {cpuInfo.sys: %.2f}, nice: {cpuInfo.nice: %.2f}, "
+              "{cpuInfo.temp: %.2f}, user: {cpuInfo.user: %.2f}, sys: {cpuInfo.sys: %.2f}, nice: {cpuInfo.nice: %.2f}, "
               "idle: "
               "{cpuInfo.idle: %.2f}, iowait: {cpuInfo.iowait: %.2f}, irq: {cpuInfo.irq: %.2f}, softirq: "
               "{cpuInfo.softirq: %.2f}, "
@@ -79,48 +78,60 @@ bool CpuInfoCollector::read_all_cpu_times(std::vector<CpuTimes>& out) {
     std::string line;
     while (std::getline(fs, line)) {
         if (line.rfind("cpu", 0) != 0) break;
-        if (line.rfind("cpu ", 0) == 0) continue; // 跳过总体统计
-        
+        if (line.rfind("cpu ", 0) == 0) continue;  // 跳过总体统计
+
         // 解析CPU编号
         size_t space_pos = line.find(' ');
         if (space_pos == std::string::npos) continue;
-        
+
         int cpu_id = std::stoi(line.substr(3, space_pos - 3));
         if (cpu_id >= out.size()) continue;
-        
+
         // 解析时间数据
         std::stringstream ss(line.substr(space_pos + 1));
-        ss >> out[cpu_id].user >> out[cpu_id].nice >> out[cpu_id].system 
-           >> out[cpu_id].idle >> out[cpu_id].iowait >> out[cpu_id].irq 
-           >> out[cpu_id].softirq >> out[cpu_id].steal;
+        ss >> out[cpu_id].user >> out[cpu_id].nice >> out[cpu_id].system >> out[cpu_id].idle >> out[cpu_id].iowait >>
+            out[cpu_id].irq >> out[cpu_id].softirq >> out[cpu_id].steal;
     }
     return true;
 }
 
 int CpuInfoCollector::read_cpu_freq(int cpu_id) {
-    std::string path = "/sys/devices/system/cpu/cpu" + std::to_string(cpu_id) + "/cpufreq/scaling_cur_freq";
-    std::ifstream fs(path);
-    int freq = 0;
-    fs >> freq;
+    char path[64];
+    sprintf(path, "/sys/devices/system/cpu/cpu%d/cpufreq/scaling_cur_freq", cpu_id);
+    std::cout << "cpu_id: " << cpu_id << "path: " << path << std::endl;
+
+    long freq = 0;
+    if (!read_file_value(path, freq)) {
+        return 0;
+    }
     return freq;
 }
 
 bool CpuInfoCollector::read_cpu_online(int cpu_id) {
-    std::string path = "/sys/devices/system/cpu/cpu" + std::to_string(cpu_id) + "/online";
-    std::ifstream fs(path);
-    int val = 1;
-    fs >> val;
-    return val == 1;
+    char path[64];
+    sprintf(path, "/sys/devices/system/cpu/cpu%d/online", cpu_id);
+    std::cout << "cpu_id: " << cpu_id << "path: " << path << std::endl;
+
+    long online = 0;
+    if (!read_file_value(path, online)) {
+        return false;
+    }
+    return online == 1;
 }
 
-int CpuInfoCollector::read_cpu_temp(uint8_t cpu_id) {
-    static const std::map<uint8_t, uint8_t> cpuIdToThermalZone = {
+float CpuInfoCollector::read_cpu_temp(uint8_t cpu_id) {
+    static const std::unordered_map<uint8_t, uint8_t> cpuIdToThermalZone = {
         {0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 7}, {5, 8}, {6, 9}, {7, 10},
     };
-    std::string path = "/sys/class/thermal/thermal_zone" + std::to_string(cpuIdToThermalZone.at(cpu_id)) + "/temp";
-    std::ifstream fs(path);
-    int temp = 0;
-    fs >> temp;  // 单位：摄氏度
-    return temp / 1000;
+    char path[64];
+    sprintf(path, "/sys/class/thermal/thermal_zone%d/temp", cpuIdToThermalZone.at(cpu_id));
+    std::cout << "cpu_id: " << cpu_id << "path: " << path << std::endl;
+
+    long temp_milli = 0;
+    if (!read_file_value(path, temp_milli)) {
+        return 0.00f;
+    }
+
+    return temp_milli / 1000.0f;  // 返回摄氏度
 }
 }  // namespace system_monitor
