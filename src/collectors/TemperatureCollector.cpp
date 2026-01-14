@@ -62,13 +62,19 @@ void TemperatureCollector::collect() {
 }
 
 float TemperatureCollector::readTemp(const int index) {
-    if (lseek(temp_fds_[index], 0, SEEK_SET) == (off_t)-1) {
+    int fd = temp_fds_[index];
+    if (fd < 0) {
+        std::cerr << "Invalid temperature file descriptor, index = " << index << std::endl;
+        return 0.0f;
+    }
+    
+    if (lseek(fd, 0, SEEK_SET) == (off_t)-1) {
         std::cerr << "lseek failed, index = " << index << std::endl;
         return 0.0f;
     }
 
     char buffer[32] = {0};
-    ssize_t bytes_read = read(temp_fds_[index], buffer, sizeof(buffer) - 1);
+    ssize_t bytes_read = read(fd, buffer, sizeof(buffer) - 1);
     
     if (bytes_read <= 0) {
         std::cerr << "Failed to read temperature file, index = " << index << std::endl;
@@ -77,11 +83,11 @@ float TemperatureCollector::readTemp(const int index) {
     
     buffer[bytes_read] = '\0';  // 确保字符串终止
     
-    // 解析整数（更快的atoi替代方案）
+    // 解析整数
     char* endptr = nullptr;
     long temp_milli = strtol(buffer, &endptr, 10);
     
-    if (endptr == buffer || *endptr != '\n' && *endptr != '\0') {
+    if (endptr == buffer || (*endptr != '\n' && *endptr != '\0' && *endptr != '\r')) {
         std::cerr << "Invalid temperature format, index = " << index << std::endl;
         return 0.0f;
     }

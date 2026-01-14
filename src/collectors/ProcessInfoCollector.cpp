@@ -26,10 +26,28 @@ ProcessInfoCollector::ProcessInfoCollector() {
 }
 
 uint64_t ProcessInfoCollector::readTotalCpuTime() {
-    std::ifstream file("/proc/stat");
-    std::string cpu;
+    // 使用更高效的直接读取方式
+    int fd = open("/proc/stat", O_RDONLY);
+    if (fd < 0) return 0;
+    
+    char buf[256];
+    ssize_t n = read(fd, buf, sizeof(buf) - 1);
+    close(fd);
+    
+    if (n <= 0) return 0;
+    buf[n] = '\0';
+    
+    // 跳过 "cpu " 前缀
+    const char* s = buf;
+    while (*s && *s != ' ') ++s;
+    if (!*s) return 0;
+    ++s;  // 跳过空格
+    
     uint64_t user, nice, system, idle, iowait, irq, softirq, steal;
-    file >> cpu >> user >> nice >> system >> idle >> iowait >> irq >> softirq >> steal;
+    if (sscanf(s, "%lu %lu %lu %lu %lu %lu %lu %lu", 
+               &user, &nice, &system, &idle, &iowait, &irq, &softirq, &steal) < 8) {
+        return 0;
+    }
     return user + nice + system + idle + iowait + irq + softirq + steal;
 }
 

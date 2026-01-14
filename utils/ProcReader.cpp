@@ -24,7 +24,7 @@ bool read_file_value(const char* path, long& out) {
     char* endptr = nullptr;
     out = strtol(buffer, &endptr, 10);
     
-    if (endptr == buffer || *endptr != '\n' && *endptr != '\0') {
+    if (endptr == buffer || (*endptr != '\n' && *endptr != '\0' && *endptr != '\r')) {
         std::cerr << "Invalid format, path = " << path << std::endl;
         return false;
     }
