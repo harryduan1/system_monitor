@@ -3,6 +3,7 @@ ZZ_PROJECT(system_monitor)
 set(SYSTEM_MONITOR_ROOT  ${CMAKE_CURRENT_LIST_DIR})
 
 set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 include(toolchain/aarch64)
 
