@@ -55,16 +55,19 @@ void CpuInfoCollector::collect() {
         cpuInfo.steal = percent(prevCpuTime.steal, curTimes.steal);
         prevCpuTime = curTimes;
 
-        HLOGI(name(),
-              "CpuInfo_%d cpu_id: {cpuInfo_%d.cpu_id: %u}, online: {cpuInfo_%d.online: %d}, "
-              "cur_freq: {cpuInfo_%d.cur_freq: %u}, temp: {cpuInfo_%d.temp: %.2f}, "
-              "user: {cpuInfo_%d.user: %.2f}, sys: {cpuInfo_%d.sys: %.2f}, "
-              "nice: {cpuInfo_%d.nice: %.2f}, idle: {cpuInfo_%d.idle: %.2f}, "
-              "iowait: {cpuInfo_%d.iowait: %.2f}, irq: {cpuInfo_%d.irq: %.2f}, "
-              "softirq: {cpuInfo_%d.softirq: %.2f}, steal: {cpuInfo_%d.steal: %.2f}",
-              i + 1, i + 1, cpuInfo.cpu_id, i + 1, cpuInfo.online, i + 1, cpuInfo.cur_freq, i + 1, cpuInfo.temp, i + 1,
-              cpuInfo.user, i + 1, cpuInfo.sys, i + 1, cpuInfo.nice, i + 1, cpuInfo.idle, i + 1, cpuInfo.iowait, i + 1,
-              cpuInfo.irq, i + 1, cpuInfo.softirq, i + 1, cpuInfo.steal);
+        std::string cpuLabel = "CpuInfo_" + std::to_string(i + 1);
+        std::string fieldPrefix = "cpuInfo_" + std::to_string(i + 1);
+
+        std::string logMsg = cpuLabel + " cpu_id: {" + fieldPrefix + ".cpu_id: %u}, " + "online: {" + fieldPrefix +
+                             ".online: %d}, " + "cur_freq: {" + fieldPrefix + ".cur_freq: %u}, " + "temp: {" +
+                             fieldPrefix + ".temp: %.2f}, " + "user: {" + fieldPrefix + ".user: %.2f}, " + "sys: {" +
+                             fieldPrefix + ".sys: %.2f}, " + "nice: {" + fieldPrefix + ".nice: %.2f}, " + "idle: {" +
+                             fieldPrefix + ".idle: %.2f}, " + "iowait: {" + fieldPrefix + ".iowait: %.2f}, " +
+                             "irq: {" + fieldPrefix + ".irq: %.2f}, " + "softirq: {" + fieldPrefix +
+                             ".softirq: %.2f}, " + "steal: {" + fieldPrefix + ".steal: %.2f}";
+
+        HLOGI(name(), logMsg.c_str(), cpuInfo.cpu_id, cpuInfo.online, cpuInfo.cur_freq, cpuInfo.temp, cpuInfo.user,
+              cpuInfo.sys, cpuInfo.nice, cpuInfo.idle, cpuInfo.iowait, cpuInfo.irq, cpuInfo.softirq, cpuInfo.steal);
 #if ENABLE_DEBUG_PRINTF
         std::cout << "[" << name() << "] " << cpuInfo << std::endl;
 #endif
