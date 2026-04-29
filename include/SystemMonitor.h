@@ -7,6 +7,7 @@
 #include <thread>
 
 #include "Collector.h"
+#include "ConfigManager.hpp"
 
 namespace system_monitor {
 class SystemMonitor {
