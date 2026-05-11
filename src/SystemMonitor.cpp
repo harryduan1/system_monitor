@@ -42,8 +42,6 @@ void SystemMonitor::run() {
 void SystemMonitor::register_creator(Creator creator) { creators_.push_back(std::move(creator)); }
 
 void SystemMonitor::init() {
-    ConfigManager::GetInstance()->init();
-    
     for (auto& c : creators_) {
         collectors_.push_back({std::move(c()), 0});
     }
