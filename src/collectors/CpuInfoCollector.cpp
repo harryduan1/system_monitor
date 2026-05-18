@@ -26,6 +26,9 @@ int CpuInfoCollector::interval_ms() const {
 
 const char* CpuInfoCollector::name() const { return "cpuinfo"; }
 
+static std::unordered_map<uint8_t, uint8_t> cpuIdToPolicy = {
+    {0, 0}, {1, 0}, {2, 0}, {3, 0}, {4, 4}, {5, 4}, {6, 4}, {7, 7},
+};
 void CpuInfoCollector::collect() {
     read_all_cpu_times(curCpuTimes_);
 
@@ -230,9 +233,6 @@ int CpuInfoCollector::read_cpu_freq(int cpu_id) {
     return freq;
 }
 
-static std::unordered_map<uint8_t, uint8_t> cpuIdToPolicy = {
-    {0, 0}, {1, 0}, {2, 0}, {3, 0}, {4, 4}, {5, 4}, {6, 4}, {7, 7},
-};
 std::string CpuInfoCollector::read_policy_file(uint8_t policy_id) {
     char path[64];
     snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpufreq/policy%u/scaling_governor", policy_id);
