@@ -28,6 +28,9 @@ struct CpuInfo {
 
     // 是否 online
     bool online = true;
+
+    // CPU 调频策略
+    std::string policy;
 #if ENABLE_DEBUG_PRINTF
     friend std::ostream& operator<<(std::ostream& os, const CpuInfo& cpuInfo) {
         os << "cpu_id: " << (int)cpuInfo.cpu_id << ", " << "online: " << cpuInfo.online << ", "
@@ -67,6 +70,8 @@ class CpuInfoCollector : public Collector {
     bool read_all_cpu_times(std::vector<CpuTimes>& out);
 
     int read_cpu_freq(int cpu_id);
+
+    std::string read_policy_file(uint8_t policy_id);
 
     bool read_cpu_online(int cpu_id);
     
