@@ -1,415 +1,332 @@
-#include "collectors/ProcessInfoCollector.h"
+#include "ProcessInfoCollector.hpp"
 
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/types.h>
 #include <unistd.h>
 
-#include <algorithm>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <unordered_set>
-#include <vector>
+#if ENABLE_DEBUG_PRINTF
+#include <iostream>
+#endif
 
-#include "ConfigManager.hpp"
-#include "HLog.hpp"
-#include "framework/Register.h"
+#include "CollectorRegistrar.hpp"
 
-
-// 1: 采集内核线程, 0: 不采集内核线程
-#define COLLECT_KERNEL_THREADS 1
 namespace system_monitor {
-
-static const int TOP_N_PROCESS = 20;
 
 #if ENABLE_COLLECT_PROCESS_INFO
 REGISTER_COLLECTOR(ProcessInfoCollector);
 #endif
 
-ProcessInfoCollector::~ProcessInfoCollector() {
-    for (auto& [pid, fd] : statFdCache_) close(fd);
-}
-
 ProcessInfoCollector::ProcessInfoCollector() {
-    pageSize_         = sysconf(_SC_PAGESIZE);
-    cachedCpuCores_   = sysconf(_SC_NPROCESSORS_ONLN);
+    pageSize_ = sysconf(_SC_PAGESIZE);
+    clkTck_ = sysconf(_SC_CLK_TCK);
+    cachedCpuCores_ = sysconf(_SC_NPROCESSORS_ONLN);
     cachedMemTotalKB_ = getTotalMemoryKB();
+    // 预分配哈希表容量，减少重新哈希的开销
     lastProcessCpuTime_.reserve(512);
-    cur_.items.reserve(512);
 }
 
-bool ProcessInfoCollector::readTotalCpuStat(CpuStat& stat) {
+uint64_t ProcessInfoCollector::readTotalCpuTime() {
+    // 使用更高效的直接读取方式
     int fd = open("/proc/stat", O_RDONLY);
-    if (fd < 0) return false;
-
-    char    buf[256];
-    ssize_t n = read(fd, buf, sizeof(buf) - 1);
-    close(fd);
-
-    if (n <= 0) return false;
-    buf[n] = '\0';
-
-    const char* s = buf;
-    while (*s && *s != ' ') ++s;
-    if (!*s) return false;
-    ++s;
-
-    if (sscanf(s, "%lu %lu %lu %lu %lu %lu %lu %lu",
-               &stat.user, &stat.nice, &stat.system, &stat.idle,
-               &stat.iowait, &stat.irq, &stat.softirq, &stat.steal) < 8) {
-        return false;
-    }
-    return true;
-}
-
-uint32_t ProcessInfoCollector::getTotalMemoryKB() {
-    int fd = open("/proc/meminfo", O_RDONLY);
     if (fd < 0) return 0;
-
-    char    buf[256];
+    
+    char buf[256];
     ssize_t n = read(fd, buf, sizeof(buf) - 1);
     close(fd);
-
+    
     if (n <= 0) return 0;
     buf[n] = '\0';
+    
+    // 跳过 "cpu " 前缀
+    const char* s = buf;
+    while (*s && *s != ' ') ++s;
+    if (!*s) return 0;
+    ++s;  // 跳过空格
+    
+    uint64_t user, nice, system, idle, iowait, irq, softirq, steal;
+    if (sscanf(s, "%lu %lu %lu %lu %lu %lu %lu %lu", 
+               &user, &nice, &system, &idle, &iowait, &irq, &softirq, &steal) < 8) {
+        return 0;
+    }
+    return user + nice + system + idle + iowait + irq + softirq + steal;
+}
 
+// bool ProcessInfoCollector::readProcessStatus(int pid, ProcessInfo& info) {
+//     std::stringstream path;
+//     path << "/proc/" << pid << "/status";
+//     std::ifstream file(path.str());
+//     if (!file) return false;
+
+//     std::string key;
+//     while (file >> key) {
+//         if (key == "RssShmem:") {  // Shared Memory
+//             file >> info.shared;   // KB
+//             info.shared *= 1024;
+//         }
+//         if (key == "Cpus_allowed_list:") {
+//             std::string dummy;
+//             file >> dummy;
+//         }
+//     }
+//     return true;
+// }
+
+uint32_t ProcessInfoCollector::getTotalMemoryKB() {
+    // 使用更高效的直接读取方式
+    int fd = open("/proc/meminfo", O_RDONLY);
+    if (fd < 0) return 0;
+    
+    char buf[256];
+    ssize_t n = read(fd, buf, sizeof(buf) - 1);
+    close(fd);
+    
+    if (n <= 0) return 0;
+    buf[n] = '\0';
+    
+    // 直接查找 "MemTotal:"
     const char* memTotalStr = strstr(buf, "MemTotal:");
     if (!memTotalStr) return 0;
-
+    
     uint32_t memTotal = 0;
     sscanf(memTotalStr, "MemTotal: %u", &memTotal);
-    HLOGI(name(), "MemTotal: %u", memTotal);
     return memTotal;
 }
 
-static size_t read_proc_name(int pid, char* out, size_t out_size) {
-    char path[32];
-    snprintf(path, sizeof(path), "/proc/%d/cmdline", pid);
-    int fd = open(path, O_RDONLY);
-    if (fd < 0) return 0;
-
-    char    buf[256];
-    ssize_t n = read(fd, buf, sizeof(buf) - 1);
-    close(fd);
-    if (n <= 0) return 0;
-
-    size_t cmd_len = 0;
-    while (cmd_len < (size_t)n && buf[cmd_len] != '\0') ++cmd_len;
-    if (cmd_len == 0) return 0;
-
-    const char* base = buf;
-    for (size_t i = 0; i < cmd_len; ++i) {
-        if (buf[i] == '/') base = buf + i + 1;
-    }
-    size_t base_len = cmd_len - (base - buf);
-    if (base_len == 0 || base_len >= out_size) return 0;
-
-    memcpy(out, base, base_len);
-    return base_len;
+// 内联函数，提前检查内核进程，避免不必要的文件读取和解析
+static inline bool IsKernelProcess(int pid) {
+    char exePath[32];
+    snprintf(exePath, sizeof(exePath), "/proc/%d/exe", pid);
+    return access(exePath, F_OK) != 0;
 }
 
-// 读取 /proc/<pid>/comm 作为内核线程名（cmdline 为空时使用）
-static size_t read_proc_comm(int pid, char* out, size_t out_size) {
-    char path[32];
-    snprintf(path, sizeof(path), "/proc/%d/comm", pid);
-    int fd = open(path, O_RDONLY);
-    if (fd < 0) return 0;
-
-    char    buf[64];
-    ssize_t n = read(fd, buf, sizeof(buf) - 1);
-    close(fd);
-    if (n <= 0) return 0;
-
-    // comm 末尾有换行符
-    while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r')) --n;
-    if (n <= 0 || (size_t)n >= out_size) return 0;
-
-    memcpy(out, buf, n);
-    return (size_t)n;
-}
-
-// 解析 /proc/<pid>/stat 字段 14(utime) 15(stime) 18(priority) 19(nice) 23(vsize) 24(rss) 39(processor)
-static inline bool parseStatFields(const char* s_in,
-                                   unsigned long& utime, unsigned long& stime,
-                                   unsigned long& vsize, unsigned long& rss,
-                                   long& priority, long& nice_val, long& processor) {
-    const char* s = s_in;
-    // skip 字段 4-13（10 个）
-    for (int i = 0; i < 10; ++i) {
+// 快速手动解析 /proc/pid/stat，只解析需要的字段
+// 字段位置：utime(14), stime(15), vsize(23), rss(24), priority(18), processor(39)
+// 使用手动解析代替 sscanf，性能提升约 3-5 倍
+static inline bool parseStatFields(const char* s_in, unsigned long& utime, unsigned long& stime,
+                                    unsigned long& vsize, unsigned long& rss, long& priority, long& processor) {
+    const char* s = s_in;  // 工作指针
+    // 跳过字段 4-9: ppid, pgrp, session, tty_nr, tpgid, flags
+    for (int i = 0; i < 6; ++i) {
         while (*s == ' ') ++s;
         while (*s && *s != ' ') ++s;
     }
-    char* endptr;
-    // 字段 14: utime
+    
+    // 跳过字段 10-13: minflt, cminflt, majflt, cmajflt
+    for (int i = 0; i < 4; ++i) {
+        while (*s == ' ') ++s;
+        while (*s && *s != ' ') ++s;
+    }
+    
+    // 解析字段 14: utime
     while (*s == ' ') ++s;
+    char* endptr;
     utime = strtoul(const_cast<char*>(s), &endptr, 10);
     if (endptr == const_cast<char*>(s)) return false;
     s = endptr;
-    // 字段 15: stime
+    
+    // 解析字段 15: stime
     while (*s == ' ') ++s;
     stime = strtoul(const_cast<char*>(s), &endptr, 10);
     if (endptr == const_cast<char*>(s)) return false;
     s = endptr;
-    // skip 16-17 (cutime, cstime)
+    
+    // 跳过字段 16-17: cutime, cstime
     for (int i = 0; i < 2; ++i) {
         while (*s == ' ') ++s;
         while (*s && *s != ' ') ++s;
     }
-    // 字段 18: priority
+    
+    // 解析字段 18: priority
     while (*s == ' ') ++s;
     priority = strtol(const_cast<char*>(s), &endptr, 10);
     if (endptr == const_cast<char*>(s)) return false;
     s = endptr;
-    // 字段 19: nice
-    while (*s == ' ') ++s;
-    nice_val = strtol(const_cast<char*>(s), &endptr, 10);
-    if (endptr == const_cast<char*>(s)) return false;
-    s = endptr;
-    // skip 20-22 (num_threads, itrealvalue, starttime)
-    for (int i = 0; i < 3; ++i) {
+    
+    // 跳过字段 19-22: nice, num_threads, itrealvalue, starttime
+    for (int i = 0; i < 4; ++i) {
         while (*s == ' ') ++s;
         while (*s && *s != ' ') ++s;
     }
-    // 字段 23: vsize
+    
+    // 解析字段 23: vsize
     while (*s == ' ') ++s;
     vsize = strtoul(const_cast<char*>(s), &endptr, 10);
     if (endptr == const_cast<char*>(s)) return false;
     s = endptr;
-    // 字段 24: rss
+    
+    // 解析字段 24: rss
     while (*s == ' ') ++s;
     rss = strtoul(const_cast<char*>(s), &endptr, 10);
     if (endptr == const_cast<char*>(s)) return false;
     s = endptr;
-    // skip 25-38（14 个）
+    
+    // 跳过字段 25-38: rsslim, startcode, endcode, startstack, kstkesp, kstkeip,
+    //                  signal, blocked, sigignore, sigcatch, wchan, nswap, cnswap, exit_signal
     for (int i = 0; i < 14; ++i) {
         while (*s == ' ') ++s;
         while (*s && *s != ' ') ++s;
     }
-    // 字段 39: processor
+    
+    // 解析字段 39: processor
     while (*s == ' ') ++s;
     processor = strtol(const_cast<char*>(s), &endptr, 10);
     if (endptr == const_cast<char*>(s)) return false;
+    
     return true;
 }
 
-bool ProcessInfoCollector::readProcessStatFast(int pid, ProcessInfo& info) {
-    int fd;
-    auto it = statFdCache_.find(pid);
-    if (it != statFdCache_.end()) {
-        fd = it->second;
-        if (lseek(fd, 0, SEEK_SET) < 0) {
-            close(fd);
-            statFdCache_.erase(it);
-            fd = -1;
-        }
-    } else {
-        fd = -1;
-    }
-    if (fd < 0) {
-        char path[32];
-        snprintf(path, sizeof(path), "/proc/%d/stat", pid);
-        fd = open(path, O_RDONLY);
-        if (fd < 0) return false;
-        statFdCache_[pid] = fd;
-    }
+bool ProcessInfoCollector::readProcessStatFast(int pid, ProcessInfo& info, CpuTasksInfo& cpuTasksInfo) {
+    char path[32];
+    snprintf(path, sizeof(path), "/proc/%d/stat", pid);
 
-    char    buf[512];
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) return false;
+
+    char buf[512];
     ssize_t n = read(fd, buf, sizeof(buf) - 1);
+    close(fd);
+
     if (n <= 0) {
-        close(fd);
-        statFdCache_.erase(pid);
         return false;
     }
+
     buf[n] = '\0';
 
+    // ---------------------------
+    // 1. 找 comm = "(" 到 ")" 之间
+    // ---------------------------
+    char* lparen = strchr(buf, '(');
     char* rparen = strrchr(buf, ')');
-    if (!rparen) return false;
-
-    info.state = rparen[2];
-
-    const char* s = rparen + 4;
-    unsigned long utime, stime, vsize, rss;
-    long          priority, nice_val, processor;
-
-    if (!parseStatFields(s, utime, stime, vsize, rss, priority, nice_val, processor)) {
+    if (!lparen || !rparen) {
         return false;
     }
 
-    info.lastCpu  = processor;
-    info.pid      = pid;
+    // 进程名
+    *rparen = '\0';
+    info.name.assign(lparen + 1);  // faster than string = ...
+
+    // 状态字符（字段3）
+    char state = rparen[2];
+    info.state = state;
+
+    // 使用单次 stat 获取的 state
+    switch (info.state) {
+        case 'R':
+            cpuTasksInfo.running++;
+            break;
+        case 'S':
+        case 'D':
+            cpuTasksInfo.sleeping++;
+            break;
+        case 'T':
+            cpuTasksInfo.stopped++;
+            break;
+        case 'Z':
+            cpuTasksInfo.zombie++;
+            break;
+    }
+
+    // ---------------------------
+    // 2. 从 rparen 后开始解析字段 4 以后
+    // 使用手动解析代替 sscanf，只解析需要的字段
+    // ---------------------------
+    const char* s = rparen + 4;
+
+    unsigned long utime, stime;
+    unsigned long vsize, rss;
+    long priority, processor;
+
+    if (!parseStatFields(s, utime, stime, vsize, rss, priority, processor)) {
+        return false;
+    }
+
+    info.lastCpu = processor;  // <-- lastcpu 获取成功
+
+    // ---------------------------
+    // 3. 填充结构体
+    // ---------------------------
+    info.pid = pid;
     info.priority = priority;
-    info.ni       = nice_val;
-    info.vsize    = vsize;
-    info.rss      = (uint64_t)rss * pageSize_ >> 10;
-    info.rawCpu   = utime + stime;
+    info.vsize = vsize;
+    info.rss = (uint64_t)rss * pageSize_;
+
+    // raw cpu time
+    info.rawCpu = utime + stime;
+
     return true;
 }
 
+void ProcessInfoCollector::collect() {
+    uint64_t curTotalCpuTimes = readTotalCpuTime();
+    uint64_t totalCpuDelta = curTotalCpuTimes - lastTotalCpuTime_;
 
-bool ProcessInfoCollector::collect(Sample& out) {
-    CpuStat curCpuStat;
-    bool cpuStatValid = readTotalCpuStat(curCpuStat);
-    uint64_t totalCpuDelta = 0;
-    if (cpuStatValid) {
-        uint64_t curTotalCpuTimes = curCpuStat.user + curCpuStat.nice + curCpuStat.system + curCpuStat.idle +
-                                     curCpuStat.iowait + curCpuStat.irq + curCpuStat.softirq + curCpuStat.steal;
-        uint64_t lastTotalCpuTimes = lastCpuStat_.user + lastCpuStat_.nice + lastCpuStat_.system + lastCpuStat_.idle +
-                                      lastCpuStat_.iowait + lastCpuStat_.irq + lastCpuStat_.softirq + lastCpuStat_.steal;
-        totalCpuDelta = (curTotalCpuTimes >= lastTotalCpuTimes) ? (curTotalCpuTimes - lastTotalCpuTimes) : 0;
-    }
 
-    cur_.items.clear();
+    CpuTasksInfo cpuTasksInfo;
 
     DIR* dir = opendir("/proc");
-    if (!dir) {
-        if (cpuStatValid) {
-            lastCpuStat_ = curCpuStat;
-        }
-        out = {kProcess, 0, &cur_};
-        return true;
-    }
+    if (!dir) return;
 
-    char name_buf[64];
     struct dirent* ent;
-    int userProcs = 0, kernelThreads = 0;
-    std::unordered_set<int> alivePids;
-    alivePids.reserve(procNameCache_.size());
     while ((ent = readdir(dir)) != nullptr) {
         if (!isdigit(ent->d_name[0])) continue;
+
+        cpuTasksInfo.total_tasks++;
+
         int pid = atoi(ent->d_name);
-        if (pid <= 0) continue;
-        alivePids.insert(pid);
-
+        
+        // 优化：提前检查内核进程，避免不必要的文件读取和解析
+        // 这样可以减少约 10-20% 的无效操作
+        if (IsKernelProcess(pid)) {
+            continue;
+        }
+        
         ProcessInfo info{};
-        bool is_kernel_thread = false;
 
-        auto it = procNameCache_.find(pid);
-        if (it != procNameCache_.end()) {
-            info.name = it->second;
-            is_kernel_thread = (!info.name.empty() && info.name[0] == '[');
-#if !COLLECT_KERNEL_THREADS
-            if (is_kernel_thread) continue;
-#endif
-        } else {
-            size_t name_len = read_proc_name(pid, name_buf, sizeof(name_buf));
-            if (name_len == 0) {
-                name_len = read_proc_comm(pid, name_buf, sizeof(name_buf));
-                if (name_len > 0 && name_len + 2 < sizeof(name_buf)) {
-                    memmove(name_buf + 1, name_buf, name_len);
-                    name_buf[0] = '[';
-                    name_buf[name_len + 1] = ']';
-                    name_len += 2;
-                    is_kernel_thread = true;
-                }
-            }
-            if (name_len == 0) continue;
-            info.name.assign(name_buf, name_len);
-            procNameCache_.emplace(pid, info.name);
-#if !COLLECT_KERNEL_THREADS
-            if (is_kernel_thread) continue;
-#endif
-        }
+        if (!readProcessStatFast(pid, info, cpuTasksInfo)) continue;
 
-        if (!readProcessStatFast(pid, info)) continue;
-
-        // 统计
-        if (is_kernel_thread) {
-            ++kernelThreads;
-        } else {
-            ++userProcs;
-        }
-
-        // CPU 使用率
-        uint64_t old             = lastProcessCpuTime_[pid];
+        // CPU 计算
+        uint64_t old = lastProcessCpuTime_[pid];
         lastProcessCpuTime_[pid] = info.rawCpu;
-        if (old > 0 && totalCpuDelta > 0 && info.rawCpu >= old) {
+
+        if (old > 0 && totalCpuDelta > 0) {
             uint64_t delta = info.rawCpu - old;
-            info.cpuUsage  = (double)delta / totalCpuDelta * cachedCpuCores_ * 100.0;
+            info.cpuUsage = (double)delta / totalCpuDelta * cachedCpuCores_ * 100.0;
+        } else {
+            info.cpuUsage = 0.0;
         }
 
-        // 内存使用率
-        info.memUsage = (cachedMemTotalKB_ > 0)
-            ? ((double)info.rss / cachedMemTotalKB_ * 100.0)
-            : 0.0;
+        info.memUsage = (double)info.rss / ((uint64_t)cachedMemTotalKB_ * 1024) * 100.0;
 
-        cur_.items.push_back(std::move(info));
+        HLOGI(name(),
+              "ProcessInfo pid: {ProcessInfo.pid: %lu}, name: {ProcessInfo.name: %s}, cpuUsage: {ProcessInfo.cpuUsage: "
+              "%.2f}, priority: {ProcessInfo.priority: %ld}, vsize: {ProcessInfo.vsize: "
+              "%lu}, rss: {ProcessInfo.rss: %lu}, memUsage: {ProcessInfo.memUsage: "
+              "%.2f}, lastCpu: {ProcessInfo.lastCpu: %lu}",
+              info.pid, info.name.c_str(), info.cpuUsage, info.priority, info.vsize, info.rss, info.memUsage,
+              info.lastCpu);
+#if ENABLE_DEBUG_PRINTF
+        std::cout << info << std::endl;
+#endif
     }
+
     closedir(dir);
+    lastTotalCpuTime_ = curTotalCpuTimes;
 
-    HLOGI(name(), "top collected: user_procs=%d kernel_threads=%d", userProcs, kernelThreads);
-
-    // 清理已消失进程的 CPU 时间缓存（每 60 次采集清理一次，避免每次都遍历）
-    static int cleanupCounter = 0;
-    if (++cleanupCounter >= 60) {
-        cleanupCounter = 0;
-        std::unordered_map<int, uint64_t> aliveProcessCpu;
-        aliveProcessCpu.reserve(alivePids.size());
-        for (int pid : alivePids) {
-            auto it = lastProcessCpuTime_.find(pid);
-            if (it != lastProcessCpuTime_.end()) {
-                aliveProcessCpu[pid] = it->second;
-            }
-        }
-        lastProcessCpuTime_.swap(aliveProcessCpu);
-        for (auto it2 = procNameCache_.begin(); it2 != procNameCache_.end(); ) {
-            if (alivePids.find(it2->first) == alivePids.end()) {
-                it2 = procNameCache_.erase(it2);
-            } else {
-                ++it2;
-            }
-        }
-
-        for (auto it2 = statFdCache_.begin(); it2 != statFdCache_.end(); ) {
-            if (alivePids.find(it2->first) == alivePids.end()) {
-                close(it2->second);
-                it2 = statFdCache_.erase(it2);
-            } else {
-                ++it2;
-            }
-        }
-    }
-
-    // partial_sort 取 CPU 前 TOP_N_PROCESS 名
-    size_t topN = std::min<size_t>(TOP_N_PROCESS, cur_.items.size());
-    std::partial_sort(cur_.items.begin(), cur_.items.begin() + topN, cur_.items.end(),
-                      [](const ProcessInfo& a, const ProcessInfo& b) {
-                          return a.cpuUsage > b.cpuUsage;
-                      });
-
-    // 输出 %Cpu(s) 信息
-    if (cpuStatValid && totalCpuDelta > 0) {
-        double us = 100.0 * (curCpuStat.user - lastCpuStat_.user) / totalCpuDelta;
-        double sy = 100.0 * (curCpuStat.system - lastCpuStat_.system) / totalCpuDelta;
-        double ni = 100.0 * (curCpuStat.nice - lastCpuStat_.nice) / totalCpuDelta;
-        double id = 100.0 * (curCpuStat.idle - lastCpuStat_.idle) / totalCpuDelta;
-        double wa = 100.0 * (curCpuStat.iowait - lastCpuStat_.iowait) / totalCpuDelta;
-        double hi = 100.0 * (curCpuStat.irq - lastCpuStat_.irq) / totalCpuDelta;
-        double si = 100.0 * (curCpuStat.softirq - lastCpuStat_.softirq) / totalCpuDelta;
-        double st = 100.0 * (curCpuStat.steal - lastCpuStat_.steal) / totalCpuDelta;
-        HLOGI(name(), " %%Cpu(s): %4.1f us, %4.1f sy, %4.1f ni, %4.1f id, %4.1f wa, %4.1f hi, %4.1f si, %4.1f st",
-              us, sy, ni, id, wa, hi, si, st);
-    }
-
-    // 输出 top 前TOP_N_PROCESS 名日志
-    HLOGI(name(), " %6s %3s %3s %9s %8s %s %5s %5s %s %s",
-          "PID", "PR", "NI", "VIRT", "RES", "S", "%CPU", "%MEM", "P", "COMMAND");
-    for (size_t i = 0; i < topN; ++i) {
-        const auto& p = cur_.items[i];
-        HLOGI(name(), " %6lu %3ld %3ld %9lu %8lu %c %5.1f %5.1f %lu %s",
-              p.pid, p.priority, p.ni,
-              p.vsize >> 10,   // VIRT: bytes → KB
-              p.rss,           // RES: KB
-              p.state, p.cpuUsage, p.memUsage,
-              p.lastCpu, p.name.c_str());
-    }
-
-    if (cpuStatValid) {
-        lastCpuStat_ = curCpuStat;
-    }
-
-    out = {kProcess, 0, &cur_};
-    return true;
+    HLOGI(name(),
+          "Total: {cpuTasksInfo.total_tasks: %u}, Running: {cpuTasksInfo.running: %u}, Sleeping: "
+          "{cpuTasksInfo.sleeping: %u}, Stopped: "
+          "{cpuTasksInfo.stopped: %u}, Zombie: {cpuTasksInfo.zombie: %u}",
+          cpuTasksInfo.total_tasks, cpuTasksInfo.running, cpuTasksInfo.sleeping, cpuTasksInfo.stopped,
+          cpuTasksInfo.zombie);
+#if ENABLE_DEBUG_PRINTF
+    std::cout << "[" << name() << "] " << "Total: " << cpuTasksInfo.total_tasks << " Running: " << cpuTasksInfo.running
+              << " Sleeping: " << cpuTasksInfo.sleeping << " Stopped: " << cpuTasksInfo.stopped
+              << " Zombie: " << cpuTasksInfo.zombie << std::endl;
+    std::cout << "====================================" << std::endl;
+#endif
 }
 
 }  // namespace system_monitor
