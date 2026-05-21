@@ -1,10 +1,11 @@
-#include "DiskSpaceCollector.hpp"
+#include "collectors/DiskSpaceCollector.h"
 
-#include <fstream>
-#include <sstream>
 #include <sys/statvfs.h>
 
-#include "CollectorRegistrar.hpp"
+#include <cstdio>
+
+#include "HLog.hpp"
+#include "framework/Register.h"
 
 namespace system_monitor {
 
@@ -12,27 +13,33 @@ namespace system_monitor {
 REGISTER_COLLECTOR(DiskSpaceCollector);
 #endif
 
-void DiskSpaceCollector::collect() {
-    struct statvfs stat {};
-
-    if (statvfs("/zzlogfs", &stat) != 0) {
-        printf("DiskSpaceCollector: statvfs failed on /zzlogfs");
-        return;
+bool DiskSpaceCollector::collect(Sample& out) {
+    struct statvfs st{};
+    if (statvfs("/zzlogfs", &st) != 0) {
+        HLOGW(name(), "statvfs failed on /zzlogfs");
+        return false;
     }
 
-    uint64_t available_bytes = stat.f_bavail * stat.f_frsize;
-    uint64_t available_kb = available_bytes / 1024;
+    uint64_t available_bytes = (uint64_t)st.f_bavail * st.f_frsize;
+    cur_.available_kb        = available_bytes / 1024;
+    cur_.low_space           = cur_.available_kb < kMinSpaceLimitKB;
 
-    if (available_kb < MIN_SPACE_LIMIT_SIZE) {
-        set_interval_ms(10 * 60 * 1000); // 10 minutes
+    HLOGI(name(), "DiskSpaceInfo zzlogfs available_kb: %lu, low_space: %d",
+          cur_.available_kb, (int)cur_.low_space);
 
+    if (cur_.low_space) {
+        interval_ms_ = 10 * 60 * 1000;  // 10 minutes
         FILE* fp = fopen("/dev/kmsg", "w");
         if (fp) {
             fprintf(fp, "[system_monitor] Warning: Low disk space on zzlogfs.\n");
             fclose(fp);
         }
     } else {
-        set_interval_ms(5 * 1000);  // 5 seconds
+        interval_ms_ = 5 * 1000;  // 5 seconds
     }
+
+    out = {kDisk, 0, &cur_};
+    return true;
 }
+
 }  // namespace system_monitor
