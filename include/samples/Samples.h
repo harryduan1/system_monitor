@@ -78,6 +78,8 @@ struct ProcessInfo {
     double      memUsage  = 0.0;   // %
     uint64_t    rawCpu    = 0;
     uint64_t    lastCpu   = 0;
+    uint64_t    writeBytes = 0;     // 从/proc/<pid>/io读取的write_bytes值
+    uint64_t    wChar     = 0;      // 从/proc/<pid>/io读取的wchar值
 };
 
 struct ProcessSample {

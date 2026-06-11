@@ -29,6 +29,7 @@ REGISTER_COLLECTOR(ProcessInfoCollector);
 
 ProcessInfoCollector::~ProcessInfoCollector() {
     for (auto& [pid, fd] : statFdCache_) close(fd);
+    for (auto& [pid, fd] : ioFdCache_) close(fd);
 }
 
 ProcessInfoCollector::ProcessInfoCollector() {
@@ -246,6 +247,52 @@ bool ProcessInfoCollector::readProcessStatFast(int pid, ProcessInfo& info) {
     return true;
 }
 
+bool ProcessInfoCollector::readProcessIoFast(int pid, uint64_t& writeBytes, uint64_t& wChar) {
+    int fd;
+    auto it = ioFdCache_.find(pid);
+    if (it != ioFdCache_.end()) {
+        fd = it->second;
+        if (lseek(fd, 0, SEEK_SET) < 0) {
+            close(fd);
+            ioFdCache_.erase(it);
+            fd = -1;
+        }
+    } else {
+        fd = -1;
+    }
+    if (fd < 0) {
+        char path[32];
+        snprintf(path, sizeof(path), "/proc/%d/io", pid);
+        fd = open(path, O_RDONLY);
+        if (fd < 0) return false;
+        ioFdCache_[pid] = fd;
+    }
+
+    char    buf[512];
+    ssize_t n = read(fd, buf, sizeof(buf) - 1);
+    if (n <= 0) {
+        close(fd);
+        ioFdCache_.erase(pid);
+        return false;
+    }
+    buf[n] = '\0';
+
+    const char* writeBytesStr = strstr(buf, "write_bytes:");
+    if (!writeBytesStr) return false;
+
+    if (sscanf(writeBytesStr, "write_bytes: %lu", &writeBytes) < 1) {
+        return false;
+    }
+
+    const char* wCharStr = strstr(buf, "wchar:");
+    if (!wCharStr) return false;
+
+    if (sscanf(wCharStr, "wchar: %lu", &wChar) < 1) {
+        return false;
+    }
+
+    return true;
+}
 
 bool ProcessInfoCollector::collect(Sample& out) {
     CpuStat curCpuStat;
@@ -316,8 +363,19 @@ bool ProcessInfoCollector::collect(Sample& out) {
         // 统计
         if (is_kernel_thread) {
             ++kernelThreads;
+            info.writeBytes = 0;
+            info.wChar = 0;
         } else {
             ++userProcs;
+            uint64_t writeBytes = 0;
+            uint64_t wChar = 0;
+            if (readProcessIoFast(pid, writeBytes, wChar)) {
+                info.writeBytes = writeBytes;
+                info.wChar = wChar;
+            } else {
+                info.writeBytes = 0;
+                info.wChar = 0;
+            }
         }
 
         // CPU 使用率
@@ -341,6 +399,7 @@ bool ProcessInfoCollector::collect(Sample& out) {
 
     // 清理已消失进程的 CPU 时间缓存（每 60 次采集清理一次，避免每次都遍历）
     static int cleanupCounter = 0;
+    static int ioTopCounter = 0;
     if (++cleanupCounter >= 60) {
         cleanupCounter = 0;
         std::unordered_map<int, uint64_t> aliveProcessCpu;
@@ -367,6 +426,33 @@ bool ProcessInfoCollector::collect(Sample& out) {
             } else {
                 ++it2;
             }
+        }
+
+        for (auto it2 = ioFdCache_.begin(); it2 != ioFdCache_.end(); ) {
+            if (alivePids.find(it2->first) == alivePids.end()) {
+                close(it2->second);
+                it2 = ioFdCache_.erase(it2);
+            } else {
+                ++it2;
+            }
+        }
+    }
+
+    // 每 5 次采集（5s）对 write_bytes 进行排序，输出前 20 名
+    if (++ioTopCounter >= 5) {
+        ioTopCounter = 0;
+        size_t ioTopN = std::min<size_t>(TOP_N_PROCESS, cur_.items.size());
+        std::vector<ProcessInfo> ioSortedItems = cur_.items;
+        std::partial_sort(ioSortedItems.begin(), ioSortedItems.begin() + ioTopN, ioSortedItems.end(),
+                          [](const ProcessInfo& a, const ProcessInfo& b) {
+                              return a.writeBytes > b.writeBytes;
+                          });
+        // 输出 top IO 写入前 TOP_N_PROCESS 名日志
+        HLOGI(name(), " topio %zu write processes:", ioTopN);
+        HLOGI(name(), " %6s %14s %14s %s", "PID", "WRITE_BYTES(KB)", "W_CHAR(KB)", "COMMAND");
+        for (size_t i = 0; i < ioTopN; ++i) {
+            const auto& p = ioSortedItems[i];
+            HLOGI(name(), " %6lu %14lu %14lu __%s", p.pid, p.writeBytes >> 10, p.wChar >> 10, p.name.c_str());
         }
     }
 

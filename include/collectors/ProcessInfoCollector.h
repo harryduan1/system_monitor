@@ -24,6 +24,7 @@ private:
     };
     bool readTotalCpuStat(CpuStat& stat);
     bool readProcessStatFast(int pid, ProcessInfo& info);
+    bool readProcessIoFast(int pid, uint64_t& writeBytes, uint64_t& wChar);
     uint32_t getTotalMemoryKB();
 
     uint32_t pageSize_;
@@ -34,6 +35,7 @@ private:
     std::unordered_map<int, uint64_t>        lastProcessCpuTime_;
     std::unordered_map<int, std::string>     procNameCache_;
     std::unordered_map<int, int>             statFdCache_;
+    std::unordered_map<int, int>             ioFdCache_;
 
     ProcessSample cur_;
 };
