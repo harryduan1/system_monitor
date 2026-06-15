@@ -77,7 +77,7 @@ ExternalProject_Add(signal_monitor_bpftool
     PREFIX "${CMAKE_CURRENT_BINARY_DIR}/bpftool_ep"
     SOURCE_DIR "${LIBBPF_BOOTSTRAP_ROOT}/bpftool/src"
     CONFIGURE_COMMAND ""
-    BUILD_COMMAND make bootstrap OUTPUT=${BPFTOOL_PREFIX}/
+    BUILD_COMMAND make bootstrap OUTPUT=${BPFTOOL_PREFIX}/ EXTRA_CFLAGS=-Wno-error=discarded-qualifiers
     BUILD_IN_SOURCE TRUE
     INSTALL_COMMAND ""
     STEP_TARGETS build
